@@ -1,6 +1,6 @@
 import { chromium } from "playwright";
 import { tokenDePrueba } from "./tokenDePrueba.mjs";
-import { mensajeDeCobranza } from "../lib/mensajeCobranza.js";
+import { mensajeDeCobranza, linkDeInstagram } from "../lib/mensajeCobranza.js";
 
 // El botón de recordatorio de pago en Cobranza.
 //
@@ -13,7 +13,8 @@ import { mensajeDeCobranza } from "../lib/mensajeCobranza.js";
 //      se prueba un recordatorio de cada plazo usando los filtros de la pantalla,
 //   2. que la cantidad sea la de ESA tarjeta y no la de otra,
 //   3. que al tocar el botón el mensaje QUEDE en el portapapeles, y
-//   4. que la ventana que se abre sea la conversación de ESA clienta.
+//   4. que la ventana que se abre sea el perfil de ESA clienta —y NO ig.me, que se cae
+//      en la computadora, que es donde se cobra.
 //
 // No escribe nada: solo lee la pantalla de Cobranza.
 
@@ -31,8 +32,9 @@ const browser = await chromium.launch({ args: ["--host-resolver-rules=MAP localh
 const ctx = await browser.newContext({ permissions: ["clipboard-read", "clipboard-write"] });
 
 try {
-  // ig.me es un sitio de verdad: la prueba no tiene por qué salir a internet ni avisarle
-  // a Instagram que alguien abrió un chat. Se corta en la puerta.
+  // Instagram es un sitio de verdad: la prueba no tiene por qué salir a internet ni
+  // avisarle a Meta que alguien abrió el perfil de una clienta. Se corta en la puerta.
+  await ctx.route("**://*.instagram.com/**", (r) => r.fulfill({ status: 200, body: "ok" }));
   await ctx.route("**://ig.me/**", (r) => r.fulfill({ status: 200, body: "ok" }));
 
   await ctx.addInitScript((t) => {
@@ -116,9 +118,14 @@ try {
       const esperaPopup = page.waitForEvent("popup", { timeout: 10000 });
       await page.getByRole("button", { name: "Copiar y abrir Instagram" }).click();
       const popup = await esperaPopup;
+      // Al PERFIL, no a ig.me: ese atajo no funciona en Instagram Web y en Cobranza se
+      // trabaja desde la compu. Una página rota se ve igual que un recado mandado.
       const usuario = quien.replace(/^@/, "").toLowerCase();
-      if (popup.url().toLowerCase() === `https://ig.me/m/${usuario}`) ok(`abre la conversación de ${quien}`);
-      else fail(`abrió ${popup.url()} en vez del chat de ${quien}`);
+      const esperadoUrl = linkDeInstagram(usuario);
+      if (popup.url().toLowerCase().replace(/\/$/, "") === esperadoUrl.replace(/\/$/, "")) ok(`abre el perfil de ${quien}`);
+      else fail(`abrió ${popup.url()} en vez del perfil de ${quien}`);
+      if (!popup.url().includes("ig.me")) ok("no usa ig.me, que se cae en la computadora");
+      else fail("sigue usando ig.me: en la compu tumba a «Esta página no está disponible»");
       await popup.close();
 
       const trasAbrir = parejo(await page.evaluate(() => navigator.clipboard.readText()));

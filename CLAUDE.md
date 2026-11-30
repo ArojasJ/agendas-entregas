@@ -156,6 +156,17 @@ mercancía. Ver `migrations/2026-11-24-sacar-de-la-bodega.sql`.
   WhatsApp sí acepta `?text=`, pero solo una de cada cuatro clientas tiene teléfono
   guardado. Vive en `lib/mensajeCobranza.js`.
 
+- **`ig.me` no sirve en la computadora, y en Cobranza se cobra desde la computadora.**
+  El atajo que lleva directo a la conversación solo corre en la app del celular: la
+  documentación de Meta lo dice —*"ig.me links are currently not supported on Instagram
+  Web"*— y en el navegador tumba a **"Esta página no está disponible"** aunque el usuario
+  esté bien escrito y la clienta exista. Se veía como un @ mal capturado y no lo era. Se
+  abre el **perfil** (`instagram.com/<usuaria>/`), que abre siempre, en la compu y en el
+  celular, con cuenta personal o de negocio; de ahí "Enviar mensaje" es un toque más.
+  **Ese toque es más barato que un callejón sin salida:** quien llega a la página rota
+  cree que ya mandó el recado, y la clienta nunca se entera de que debe. Lo decide
+  `linkDeInstagram()`; ninguna pantalla arma el link a mano.
+
 - **Los textos que lee la clienta viven en `lib/`, no en la pantalla.** `mensajeConfirmacion.js`
   y `mensajeCobranza.js` son la voz del negocio y llevan adentro los números de cuenta.
   Copiados en cada pantalla terminan diciendo cosas distintas —o mandando a depositar a

@@ -2,7 +2,7 @@
 import { useEffect, useState, useMemo } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { mensajeDeCobranza, usuarioDeInstagram, telefonoWhatsApp } from "@/lib/mensajeCobranza";
+import { mensajeDeCobranza, usuarioDeInstagram, linkDeInstagram, telefonoWhatsApp } from "@/lib/mensajeCobranza";
 
 export default function CobranzaPage() {
   const router = useRouter();
@@ -153,9 +153,9 @@ export default function CobranzaPage() {
     if (!copia) return showToast("Tu navegador no deja copiar. Selecciona el texto a mano.", "error");
     copia.catch(() => showToast("No se pudo copiar. Selecciona el texto a mano.", "error"));
 
-    const ventana = window.open(`https://ig.me/m/${usuario}`, "_blank", "noopener,noreferrer");
+    const ventana = window.open(linkDeInstagram(usuario), "_blank", "noopener,noreferrer");
     if (!ventana) showToast("El navegador bloqueó la ventana, pero el mensaje ya está copiado.", "error");
-    else showToast("Mensaje copiado. Pégalo en el chat y mándalo.");
+    else showToast("Mensaje copiado. Dale «Enviar mensaje» y pégalo.");
   };
 
   const soloCopiar = () => {
@@ -322,7 +322,7 @@ export default function CobranzaPage() {
                   className="w-full p-4 rounded-xl bg-slate-50 border border-slate-200 text-sm text-slate-800 leading-relaxed focus:outline-none focus:border-emerald-500 resize-none"
                 />
                 <p className="text-xs opacity-50 mt-2">
-                  Instagram no deja abrir el chat con el mensaje ya escrito: se copia y se pega.
+                  Se abre su perfil: dale «Enviar mensaje» y pega. Instagram no deja abrir el chat con el mensaje ya escrito.
                   {tel ? " Por WhatsApp sí sale escrito de un toque." : ""}
                 </p>
               </div>
