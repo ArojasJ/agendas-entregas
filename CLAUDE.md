@@ -122,6 +122,24 @@ mercancía. Ver `migrations/2026-11-24-sacar-de-la-bodega.sql`.
   Quien agregue otra pantalla con mapa usa ese módulo; no vuelve a geocodificar por su
   cuenta ni manda direcciones de texto a Maps.
 
+- **Un link de Maps sin coordenadas NO es un link sin lugar.** Cuando la clienta
+  comparte un NEGOCIO en vez de soltar un pin, el link largo queda
+  `/maps/place/Alumitec,+Av+Mina+746,+Zona+Centro,+35000+Gómez+Palacio/data=!4m2!…`:
+  ni `!3d!4d` ni `@lat,lng`, solo el nombre. Caer de ahí al texto que tecleó la clienta
+  es lo que mandó a @Ferisra30 a 5.5 km de su taller, a una calle del mismo nombre en
+  **otra ciudad**, y con ese punto falso se armó la ruta del 30 de noviembre: Torreón
+  primero y luego de regreso a Gómez. Ese nombre es la dirección **canónica de Google**
+  y le gana siempre al texto tecleado — `nombreDelLink()` lo saca. **Un lugar mal
+  guardado no se arregla solo:** `scripts/guardar-lugar-de-entregas.mjs --revisar`
+  vuelve a preguntarle al pin y avisa de los que no coinciden.
+
+- **Dos paradas en el mismo punto se tapan.** El mapa dibuja los pines encimados y solo
+  se ve el de arriba, así que el repartidor reportó que "la parada 1 no sale". Pasa de
+  verdad: la misma clienta agendada dos veces en el mismo domicilio. `agruparEncimadas()`
+  junta lo que esté a menos de 60 m en un solo pin con los dos números ("1·2"), que es
+  lo honesto porque es una sola parada física. **Ninguna parada puede quedar invisible
+  en el mapa.**
+
 - **El mapa de la ruta es un mapa, no una foto.** Era un `<img>` con
   `maps/api/staticmap`: el repartidor nunca lo pudo mover ni acercar y nadie se enteró
   hasta que lo dijo él. Vive en `app/panel/entregas/ruta/MapaDeLaRuta.js`. La foto quedó

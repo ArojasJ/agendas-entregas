@@ -33,6 +33,31 @@ function pinDe(color) {
   return "data:image/svg+xml;charset=UTF-8," + encodeURIComponent(svg);
 }
 
+// Dos paradas en el MISMO punto se tapan: el mapa dibuja los dos pines encimados y solo
+// se ve el de arriba. Le pasó al repartidor con @Ferisra30, agendada dos veces en el
+// mismo taller: la parada 1 quedó debajo de la 2 y él reportó que "la 1 no sale".
+//
+// Un solo lugar se dibuja como un solo pin, con los números de las paradas que le tocan:
+// "1·2". Es lo honesto —es una sola parada física— y ninguna se queda invisible.
+const JUNTAS_A_METROS = 60;
+
+function metrosEntre(a, b) {
+  const R = 6371000, r = (d) => (d * Math.PI) / 180;
+  const dLat = r(b.lat - a.lat), dLng = r(b.lng - a.lng);
+  const x = Math.sin(dLat / 2) ** 2 + Math.cos(r(a.lat)) * Math.cos(r(b.lat)) * Math.sin(dLng / 2) ** 2;
+  return R * 2 * Math.atan2(Math.sqrt(x), Math.sqrt(1 - x));
+}
+
+function agruparEncimadas(items) {
+  const grupos = [];
+  for (const it of items) {
+    const cerca = grupos.find((g) => metrosEntre(g, it) <= JUNTAS_A_METROS);
+    if (cerca) cerca.items.push(it);
+    else grupos.push({ lat: it.lat, lng: it.lng, items: [it] });
+  }
+  return grupos;
+}
+
 export default function MapaDeLaRuta({
   paradas,          // [{ id, lat, lng, delivery_status, instagram, fullName, address }]
   etiquetaDe,       // (idx) => "1" | "A"
@@ -116,16 +141,45 @@ export default function MapaDeLaRuta({
       });
     }
 
-    ubicadas.forEach((bk) => {
-      const idx = paradas.findIndex((p) => p.id === bk.id);
-      const quien = bk.instagram ? `@${String(bk.instagram).replace(/^@/, "")}` : bk.fullName;
-      const m = pon({ lat: Number(bk.lat), lng: Number(bk.lng) }, {
-        title: `${etiquetaDe(idx)} · ${quien}`,
-        zIndex: 10 + idx,
-        icon: { url: pinDe(colorDe(bk)), scaledSize: new maps.Size(34, 46), labelOrigin: new maps.Point(17, 17) },
-        label: { text: etiquetaDe(idx), color: "#fff", fontWeight: "900", fontSize: "14px" },
+    const conIndice = ubicadas.map((bk) => ({
+      bk,
+      idx: paradas.findIndex((p) => p.id === bk.id),
+      lat: Number(bk.lat),
+      lng: Number(bk.lng),
+    }));
+
+    agruparEncimadas(conIndice).forEach((g) => {
+      const enOrden = [...g.items].sort((a, b) => a.idx - b.idx);
+      const etiqueta = enOrden.map((i) => etiquetaDe(i.idx)).join("·");
+      const quienes = enOrden
+        .map((i) => {
+          const bk = i.bk;
+          const quien = bk.instagram ? `@${String(bk.instagram).replace(/^@/, "")}` : bk.fullName;
+          return `${etiquetaDe(i.idx)} · ${quien}`;
+        })
+        .join("\n");
+      // Si alguna del grupo sigue pendiente, el pin se pinta como pendiente: lo que el
+      // repartidor necesita saber es si ahí le falta algo por hacer.
+      const pendiente = enOrden.find((i) => (i.bk.delivery_status || "pendiente") === "pendiente");
+      const color = colorDe(pendiente ? pendiente.bk : enOrden[0].bk);
+      const varias = enOrden.length > 1;
+      const tam = varias ? new maps.Size(44, 60) : new maps.Size(34, 46);
+      const centro = varias ? new maps.Point(17, 16) : new maps.Point(17, 17);
+
+      const m = pon({ lat: g.lat, lng: g.lng }, {
+        title: quienes,
+        zIndex: 10 + enOrden[0].idx,
+        icon: { url: pinDe(color), scaledSize: tam, labelOrigin: centro },
+        label: {
+          text: etiqueta,
+          color: "#fff",
+          fontWeight: "900",
+          fontSize: varias ? "12px" : "14px",
+        },
       });
-      m.addListener("click", () => tocarRef.current?.(bk));
+      // Tocar el grupo abre la primera parada que siga pendiente; si ya se entregaron
+      // todas, la primera del grupo.
+      m.addListener("click", () => tocarRef.current?.((pendiente || enOrden[0]).bk));
     });
 
     // Encuadrar sobre las paradas del día. Con una sola, fitBounds acerca hasta la

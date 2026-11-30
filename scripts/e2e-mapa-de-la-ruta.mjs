@@ -2,7 +2,7 @@ import { chromium } from "playwright";
 import { Client } from "pg";
 import { tokenDePrueba } from "./tokenDePrueba.mjs";
 import { isoDePrueba } from "./fechaDePrueba.mjs";
-import { coordsDelLink, esDeLaLaguna } from "../lib/ruta/coordenadas.js";
+import { coordsDelLink, esDeLaLaguna, nombreDelLink } from "../lib/ruta/coordenadas.js";
 
 // El repartidor avisó que el mapa de la ruta no se podía mover ni acercar. Era una FOTO
 // —un <img> con maps/api/staticmap— y además se armaba con el TEXTO de cada dirección,
@@ -29,6 +29,9 @@ const PARADAS = [
   { quien: "dosllena", url: "https://www.google.com/maps/@25.5389,-103.4498,17z/data=!3m1!4b1!4m2!3m1!1s0x0:0x0!8m2!3d25.5389!4d-103.4498", esperado: { lat: 25.5389, lng: -103.4498 } },
   // Sin pin: tiene que resolverse por el texto de la dirección, acotado a La Laguna.
   { quien: "sinpin", url: null, esperado: null },
+  // La misma clienta, el mismo domicilio, agendada dos veces: pasa de verdad y es lo
+  // que tapó la parada 1 el 30 de noviembre. Tiene que seguir saliendo en el mapa.
+  { quien: "repetida", url: "https://www.google.com/maps/@25.5389,-103.4498,17z/data=!3m1!4b1!4m2!3m1!1s0x0:0x0!8m2!3d25.5389!4d-103.4498", esperado: { lat: 25.5389, lng: -103.4498 } },
 ];
 
 const db = new Client({ connectionString: process.env.DATABASE_URL, ssl: { rejectUnauthorized: false } });
@@ -56,6 +59,21 @@ try {
   if (esDeLaLaguna(25.5464, -103.4497)) ok("la bodega sí pasa");
   else fail("la bodega quedó fuera de la caja de La Laguna");
 
+  // Cuando la clienta comparte un NEGOCIO, el link no trae coordenadas: trae el nombre
+  // con el que Google conoce el lugar. @Ferisra30 mandó el taller Alumitec, de Gómez
+  // Palacio, y como no había `!3d!4d` el sistema se fue al texto tecleado —"Javier mina
+  // 746 sur"— que Google resolvió a una calle del mismo nombre en Torreón, a 5.5 km.
+  const deNegocio = "https://www.google.com/maps/place/Alumitec,+Av+Mina+746,+Zona+Centro,+35000+G%C3%B3mez+Palacio,+Dgo./data=!4m2!3m1!1s0x868fd9ca6e1e8ed1:0x9a072794f897d0fd!18m1!1e1";
+  if (coordsDelLink(deNegocio) === null) ok("un link de negocio no trae coordenadas, y no se las inventa");
+  else fail("se sacaron coordenadas de un link que no las tiene: " + JSON.stringify(coordsDelLink(deNegocio)));
+  const nom = nombreDelLink(deNegocio);
+  if (nom && /Alumitec/.test(nom) && /Gómez Palacio/.test(nom))
+    ok(`pero sí trae la dirección canónica de Google: "${nom.slice(0, 48)}…"`);
+  else fail("no se pudo sacar el nombre del lugar del link: " + nom);
+  if (nombreDelLink("https://www.google.com/maps?q=25.556395,-103.508865") === null)
+    ok("y cuando el link trae coordenadas no se confunde el número con un nombre");
+  else fail("tomó unas coordenadas por nombre de lugar");
+
   // ── 2. Entregas de prueba, a 400 días ───────────────────────────────────────
   for (const p of PARADAS) {
     const b = await db.query(
@@ -69,7 +87,7 @@ try {
     p.id = b.rows[0].id;
     if (b.rows[0].lat !== null) fail("la entrega nació con coordenadas, no debería");
   }
-  ok(`3 entregas de prueba creadas para el ${FECHA}, lejos de cualquier ruta real`);
+  ok(`4 entregas de prueba creadas para el ${FECHA}, lejos de cualquier ruta real`);
 
   // ── 3. El servidor las ubica y las GUARDA ───────────────────────────────────
   const res = await fetch(`${BASE}/api/panel/ruta`, {
@@ -89,9 +107,9 @@ try {
   }
 
   const todas = ubicaciones.filter((u) => u.lat != null);
-  if (todas.length === 3) ok("las 3 paradas quedaron ubicadas, incluso la que no traía pin");
-  else fail("quedaron sin ubicar " + (3 - todas.length) + " paradas: " + JSON.stringify(ubicaciones));
-  if (todas.every((u) => esDeLaLaguna(u.lat, u.lng))) ok("y las 3 caen dentro de La Laguna, no en el centro del país");
+  if (todas.length === 4) ok("las 4 paradas quedaron ubicadas, incluso la que no traía pin");
+  else fail("quedaron sin ubicar " + (4 - todas.length) + " paradas: " + JSON.stringify(ubicaciones));
+  if (todas.every((u) => esDeLaLaguna(u.lat, u.lng))) ok("y las 4 caen dentro de La Laguna, no en el centro del país");
   else fail("alguna parada cayó fuera de La Laguna: " + JSON.stringify(todas));
 
   const guardadas = await db.query("select id, lat, lng from bookings where id = ANY($1::uuid[])", [bookings]);
@@ -107,7 +125,7 @@ try {
     body: JSON.stringify({ ids: bookings }),
   });
   const { ubicaciones: otraVez } = await res2.json();
-  if (otraVez.every((u) => u.fuente === "guardada")) ok("y al volver a pedirlas, las 3 salen de lo guardado");
+  if (otraVez.every((u) => u.fuente === "guardada")) ok("y al volver a pedirlas, las 4 salen de lo guardado");
   else fail("volvió a preguntarle a Google: " + JSON.stringify(otraVez.map((u) => u.fuente)));
 
   // ── 4. La pantalla del repartidor ───────────────────────────────────────────
@@ -202,6 +220,30 @@ try {
   if (ancho == null) fail("no se pudo leer el encuadre del mapa");
   else if (ancho < 1.5) ok(`encuadra La Laguna y no el país (abarca ${ancho.toFixed(3)}° de ancho)`);
   else fail(`el mapa volvió a abrirse a escala de país: abarca ${ancho.toFixed(2)}° de ancho`);
+
+  // NINGUNA PARADA SE QUEDA INVISIBLE. Dos entregas en el mismo domicilio caían una
+  // encima de la otra y el repartidor solo veía la de arriba: reportó que "la 1 no sale
+  // en el mapa". Ahora el lugar repetido se dibuja como un pin con los dos números.
+  const etiquetas = await page.evaluate(() => {
+    const vistas = [];
+    for (const el of document.querySelectorAll(".gm-style div")) {
+      const t = (el.textContent || "").trim();
+      // Las etiquetas de los pines son cortas: "1", "2", "1·2". Nada más.
+      if (t && t.length <= 7 && /^[0-9A-Z](·[0-9A-Z])*$/.test(t)) vistas.push(t);
+    }
+    return [...new Set(vistas)];
+  });
+  const numeros = new Set();
+  for (const e of etiquetas) for (const n of e.split("·")) numeros.add(n);
+  const faltantes = ["1", "2", "3", "4"].filter((n) => !numeros.has(n));
+  if (faltantes.length === 0)
+    ok(`las 4 paradas salen en el mapa, ninguna tapada (etiquetas: ${etiquetas.join(", ")})`);
+  else
+    fail(`no se ven en el mapa las paradas ${faltantes.join(", ")} — etiquetas vistas: ${etiquetas.join(", ")}`);
+  if (etiquetas.some((e) => e.includes("·")))
+    ok("las dos entregas del mismo domicilio comparten un pin con los dos números");
+  else
+    fail("las dos entregas del mismo domicilio no se juntaron en un pin: " + etiquetas.join(", "));
 
   if (errores.length === 0) ok("ningún error de JavaScript tumbó la pantalla");
   else fail("errores en la pantalla: " + errores.join(" | "));
