@@ -13,8 +13,7 @@ import { mensajeDeCobranza, linkDeInstagram } from "../lib/mensajeCobranza.js";
 //      se prueba un recordatorio de cada plazo usando los filtros de la pantalla,
 //   2. que la cantidad sea la de ESA tarjeta y no la de otra,
 //   3. que al tocar el botón el mensaje QUEDE en el portapapeles, y
-//   4. que la ventana que se abre sea el perfil de ESA clienta —y NO ig.me, que se cae
-//      en la computadora, que es donde se cobra.
+//   4. que la ventana que se abre sea el chat de ESA clienta.
 //
 // No escribe nada: solo lee la pantalla de Cobranza.
 
@@ -118,14 +117,13 @@ try {
       const esperaPopup = page.waitForEvent("popup", { timeout: 10000 });
       await page.getByRole("button", { name: "Copiar y abrir Instagram" }).click();
       const popup = await esperaPopup;
-      // Al PERFIL, no a ig.me: ese atajo no funciona en Instagram Web y en Cobranza se
-      // trabaja desde la compu. Una página rota se ve igual que un recado mandado.
+      // Al chat, con ig.me. En la compu solo alcanza las conversaciones que ya existen
+      // —por eso el modal avisa—, pero en el celular abre la app justo en su chat, y así
+      // lo quiso el dueño. Lo que esta prueba cuida es que sea el chat de ELLA.
       const usuario = quien.replace(/^@/, "").toLowerCase();
       const esperadoUrl = linkDeInstagram(usuario);
-      if (popup.url().toLowerCase().replace(/\/$/, "") === esperadoUrl.replace(/\/$/, "")) ok(`abre el perfil de ${quien}`);
-      else fail(`abrió ${popup.url()} en vez del perfil de ${quien}`);
-      if (!popup.url().includes("ig.me")) ok("no usa ig.me, que se cae en la computadora");
-      else fail("sigue usando ig.me: en la compu tumba a «Esta página no está disponible»");
+      if (popup.url().toLowerCase().replace(/\/$/, "") === esperadoUrl.replace(/\/$/, "")) ok(`abre el chat de ${quien}`);
+      else fail(`abrió ${popup.url()} en vez del chat de ${quien}`);
       await popup.close();
 
       const trasAbrir = parejo(await page.evaluate(() => navigator.clipboard.readText()));

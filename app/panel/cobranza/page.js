@@ -155,7 +155,7 @@ export default function CobranzaPage() {
 
     const ventana = window.open(linkDeInstagram(usuario), "_blank", "noopener,noreferrer");
     if (!ventana) showToast("El navegador bloqueó la ventana, pero el mensaje ya está copiado.", "error");
-    else showToast("Mensaje copiado. Dale «Enviar mensaje» y pégalo.");
+    else showToast("Mensaje copiado. Pégalo en el chat y mándalo.");
   };
 
   const soloCopiar = () => {
@@ -322,8 +322,16 @@ export default function CobranzaPage() {
                   className="w-full p-4 rounded-xl bg-slate-50 border border-slate-200 text-sm text-slate-800 leading-relaxed focus:outline-none focus:border-emerald-500 resize-none"
                 />
                 <p className="text-xs opacity-50 mt-2">
-                  Se abre su perfil: dale «Enviar mensaje» y pega. Instagram no deja abrir el chat con el mensaje ya escrito.
+                  Instagram no deja abrir el chat con el mensaje ya escrito: se copia y se pega.
                   {tel ? " Por WhatsApp sí sale escrito de un toque." : ""}
+                </p>
+                {/* Quien ve "Esta página no está disponible" cree que capturó mal el @ y se
+                    pone a corregir una ficha que está bien. No es el @: en la computadora
+                    el atajo solo alcanza las conversaciones que ya existen. */}
+                <p className="text-xs text-amber-600 mt-2 font-medium">
+                  Si en la computadora dice «Esta página no está disponible», el @ no está mal:
+                  es que todavía no le has escrito a esta clienta. Ábrelo desde el celular y
+                  cae directo en su chat.
                 </p>
               </div>
 
