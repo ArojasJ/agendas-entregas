@@ -147,5 +147,21 @@ mercancía. Ver `migrations/2026-11-24-sacar-de-la-bodega.sql`.
   `lib/ruta/googleMaps.js` y nada más:** dos cargadores sobre la misma etiqueta `<script>`
   se pisan, y el segundo usa `window.google` antes de que exista.
 
+- **Instagram no abre el chat con el mensaje ya escrito.** Meta solo documenta `?ref=` en
+  `ig.me/m/<usuaria>`, y ese parámetro ni se ve: le llega a un servidor, no a la caja de
+  texto. Hay blogs que juran que `?text=` funciona; no está documentado y se contradicen
+  entre ellos. Por eso el botón **copia y luego abre**, en ese orden y sin esperar: el
+  permiso del portapapeles pide que la pestaña esté enfocada, y en cuanto abre Instagram
+  deja de estarlo —al revés, el navegador rechaza la copia y el recado se manda vacío.
+  WhatsApp sí acepta `?text=`, pero solo una de cada cuatro clientas tiene teléfono
+  guardado. Vive en `lib/mensajeCobranza.js`.
+
+- **Los textos que lee la clienta viven en `lib/`, no en la pantalla.** `mensajeConfirmacion.js`
+  y `mensajeCobranza.js` son la voz del negocio y llevan adentro los números de cuenta.
+  Copiados en cada pantalla terminan diciendo cosas distintas —o mandando a depositar a
+  una cuenta vieja— sin que nadie se entere. **Y el plazo lo dice la tarjeta, no el
+  texto fijo:** decirle "el día de hoy vence" a quien vence mañana es mentirle a la
+  clienta con el dinero de por medio.
+
 - **No crees entregas de prueba con la fecha de hoy.** Le mueven la ruta al repartidor
   que está trabajando. Usa `scripts/fechaDePrueba.mjs`, que las manda 400 días adelante.

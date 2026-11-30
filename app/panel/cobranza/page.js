@@ -2,6 +2,7 @@
 import { useEffect, useState, useMemo } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
+import { mensajeDeCobranza, usuarioDeInstagram, telefonoWhatsApp } from "@/lib/mensajeCobranza";
 
 export default function CobranzaPage() {
   const router = useRouter();
@@ -17,6 +18,11 @@ export default function CobranzaPage() {
   const [abonoAmount, setAbonoAmount] = useState("");
   const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState({ show: false, message: "", type: "success" });
+
+  // Recordatorio de pago: { sale, texto }. El texto se deja editable porque a veces hay
+  // algo que decirle a esa clienta en particular, y el mensaje se lee antes de mandarlo:
+  // lleva los números de cuenta y la cantidad adentro.
+  const [recordatorio, setRecordatorio] = useState(null);
 
   const showToast = (message, type = "success") => {
     setToast({ show: true, message, type });
@@ -125,6 +131,39 @@ export default function CobranzaPage() {
     }
   };
 
+  const abrirRecordatorio = (sale) => {
+    setRecordatorio({
+      sale,
+      texto: mensajeDeCobranza({
+        estado: sale.statusCat,
+        limite: sale.dueDate,
+        restante: sale.remaining,
+      }),
+    });
+  };
+
+  const copiarYAbrirInstagram = () => {
+    const usuario = usuarioDeInstagram(recordatorio.sale.clients?.instagram);
+    if (!usuario) return showToast("Esta clienta no tiene un @instagram usable.", "error");
+
+    // Copiar PRIMERO y abrir sin esperar a que termine: el permiso del portapapeles pide
+    // que la pestaña esté enfocada, y en cuanto abre Instagram deja de estarlo. Al revés
+    // —abrir y luego copiar— el navegador rechaza la copia y el mensaje se pierde.
+    const copia = navigator.clipboard?.writeText(recordatorio.texto);
+    if (!copia) return showToast("Tu navegador no deja copiar. Selecciona el texto a mano.", "error");
+    copia.catch(() => showToast("No se pudo copiar. Selecciona el texto a mano.", "error"));
+
+    const ventana = window.open(`https://ig.me/m/${usuario}`, "_blank", "noopener,noreferrer");
+    if (!ventana) showToast("El navegador bloqueó la ventana, pero el mensaje ya está copiado.", "error");
+    else showToast("Mensaje copiado. Pégalo en el chat y mándalo.");
+  };
+
+  const soloCopiar = () => {
+    const copia = navigator.clipboard?.writeText(recordatorio.texto);
+    if (!copia) return showToast("Tu navegador no deja copiar. Selecciona el texto a mano.", "error");
+    copia.then(() => showToast("Mensaje copiado.")).catch(() => showToast("No se pudo copiar.", "error"));
+  };
+
   const totalDeudaGeneral = processedData.reduce((sum, s) => sum + s.remaining, 0);
 
   return (
@@ -230,7 +269,13 @@ export default function CobranzaPage() {
                 </span>
               </div>
 
-              <div className="mt-auto pt-4 border-t border-slate-100">
+              <div className="mt-auto pt-4 border-t border-slate-100 flex flex-col gap-2">
+                <button
+                  onClick={() => abrirRecordatorio(sale)}
+                  className="w-full py-3 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-700 font-bold text-sm transition-all text-center"
+                >
+                  📩 Recordatorio de pago
+                </button>
                 <div className="flex gap-2">
                   <button
                     onClick={() => { setSelectedSale(sale); setAbonoAmount(sale.remaining); }}
@@ -250,6 +295,69 @@ export default function CobranzaPage() {
           ))
         )}
       </div>
+
+      {/* MODAL DE RECORDATORIO DE PAGO */}
+      {recordatorio && (() => {
+        const cli = recordatorio.sale.clients || {};
+        const usuario = usuarioDeInstagram(cli.instagram);
+        const tel = telefonoWhatsApp(cli.phone);
+        return (
+          <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm flex items-center justify-center z-50 p-4">
+            <div className="bg-white border border-slate-200 rounded-3xl w-full max-w-lg shadow-2xl animate-in fade-in zoom-in flex flex-col max-h-[90vh]">
+              <div className="p-5 border-b border-slate-200 flex justify-between items-center">
+                <div>
+                  <h2 className="text-lg font-bold">Recordatorio de pago</h2>
+                  <p className="text-xs opacity-50 mt-0.5">
+                    {usuario ? `@${usuario}` : cli.name || "Sin @instagram"} · debe ${recordatorio.sale.remaining.toFixed(2)}
+                  </p>
+                </div>
+                <button onClick={() => setRecordatorio(null)} className="w-8 h-8 rounded-xl bg-slate-50 hover:bg-slate-100 flex items-center justify-center">✕</button>
+              </div>
+
+              <div className="p-5 overflow-y-auto">
+                <textarea
+                  value={recordatorio.texto}
+                  onChange={(e) => setRecordatorio((r) => ({ ...r, texto: e.target.value }))}
+                  rows={14}
+                  className="w-full p-4 rounded-xl bg-slate-50 border border-slate-200 text-sm text-slate-800 leading-relaxed focus:outline-none focus:border-emerald-500 resize-none"
+                />
+                <p className="text-xs opacity-50 mt-2">
+                  Instagram no deja abrir el chat con el mensaje ya escrito: se copia y se pega.
+                  {tel ? " Por WhatsApp sí sale escrito de un toque." : ""}
+                </p>
+              </div>
+
+              <div className="p-5 pt-0 flex flex-col gap-2">
+                {usuario ? (
+                  <button
+                    onClick={copiarYAbrirInstagram}
+                    className="w-full py-3.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-900 font-bold shadow-lg shadow-emerald-500/20"
+                  >
+                    Copiar y abrir Instagram
+                  </button>
+                ) : (
+                  <p className="text-xs text-amber-600 font-semibold text-center py-2">
+                    Esta clienta no tiene un @instagram usable en su ficha.
+                  </p>
+                )}
+                {tel && (
+                  <a
+                    href={`https://wa.me/${tel}?text=${encodeURIComponent(recordatorio.texto)}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="w-full py-3.5 rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-200 font-bold text-sm text-center"
+                  >
+                    Mandar por WhatsApp
+                  </a>
+                )}
+                <button onClick={soloCopiar} className="w-full py-3 rounded-xl border border-slate-200 text-slate-600 font-medium text-sm hover:bg-slate-50">
+                  Solo copiar
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* MODAL DE ABONO */}
       {selectedSale && (
