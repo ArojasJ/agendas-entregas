@@ -133,6 +133,21 @@ mercancía. Ver `migrations/2026-11-24-sacar-de-la-bodega.sql`.
   guardado no se arregla solo:** `scripts/guardar-lugar-de-entregas.mjs --revisar`
   vuelve a preguntarle al pin y avisa de los que no coinciden.
 
+- **El campo del pin es texto libre, no una URL.** La gente pega lo que Maps le dio y a
+  veces le escribe algo alrededor. Pedirle que empiece con `http` daba el pin por
+  inexistente, y `fetch()` con basura adelante no falla suave: truena con *Failed to
+  parse URL*, el `catch` contestaba null y el lugar terminaba saliendo del texto que
+  tecleó la clienta. Paloma García tenía `"Cto. https://maps.app.goo.gl/…"` —el link
+  estaba perfecto— y acabó en **Ejido el Águila, a 7.3 km de su casa**, porque Google
+  agarró la palabra "Paloma" de `Col: Paloma Maribel`. De 1,327 entregas con pin, 123
+  traen algo que no es una URL limpia. **El link se SACA del campo con
+  `linkDeLaUbicacion()`; nadie vuelve a preguntar si empieza con `http`.** Y lo que no
+  es link tampoco es basura: coordenadas pegadas a pelo (`coordsEnElTexto()`, decimal o
+  en grados) y lo que Maps ESCRIBIÓ —código plus, o dirección con CP y estado
+  (`textoDeMaps()`)— le ganan al texto tecleado, porque los redactó Google. Una
+  referencia a mano como "Frente a secundaria" NO cuenta: geocodificarla manda al
+  repartidor a cualquier secundaria de Torreón. Ver `scripts/prueba-pin-sucio.mjs`.
+
 - **Dos paradas en el mismo punto se tapan.** El mapa dibuja los pines encimados y solo
   se ve el de arriba, así que el repartidor reportó que "la parada 1 no sale". Pasa de
   verdad: la misma clienta agendada dos veces en el mismo domicilio. `agruparEncimadas()`

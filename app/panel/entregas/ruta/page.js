@@ -8,6 +8,7 @@ import { TIPO_PARADA_PAQUETERIA } from "@/lib/constants";
 import CobroPendiente from "../../CobroPendiente";
 import MapaDeLaRuta from "./MapaDeLaRuta";
 import { cargarGoogleMaps } from "@/lib/ruta/googleMaps";
+import { linkDeLaUbicacion } from "@/lib/ruta/coordenadas";
 import { vibrar, mantenerPantallaEncendida, encolar, cuantasEsperan, vaciarCola } from "@/lib/ruta/telefono";
 
 const ORIGIN = "25.5464865,-103.4497847";
@@ -38,8 +39,11 @@ function stopLabel(idx) {
 }
 
 
+// El pin se SACA del campo: "Cto. https://maps.app.goo.gl/…" trae el link bueno, pero
+// pedirle que empiece con http lo daba por inexistente y mandaba al repartidor a la
+// dirección tecleada. Ver linkDeLaUbicacion() en lib/ruta/coordenadas.js.
 function isValidUrl(url) {
-  return url && (url.startsWith("http://") || url.startsWith("https://"));
+  return linkDeLaUbicacion(url) !== null;
 }
 
 function isDone(bk) {
@@ -47,12 +51,11 @@ function isDone(bk) {
 }
 
 function buildNavUrl(booking) {
-  if (isValidUrl(booking.location_url)) return booking.location_url;
-  return geoAddress(booking) || null;
+  return linkDeLaUbicacion(booking.location_url) || geoAddress(booking) || null;
 }
 
 function openNavigation(booking) {
-  const pinUrl = isValidUrl(booking.location_url) ? booking.location_url : null;
+  const pinUrl = linkDeLaUbicacion(booking.location_url);
   const parts = pinUrl ? null : geoAddress(booking);
   if (!pinUrl && !parts) return;
 
