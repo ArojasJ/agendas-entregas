@@ -107,6 +107,11 @@ function buildStaticMapUrl(sorted, apiKey) {
   return `https://maps.googleapis.com/maps/api/staticmap?size=640x320&scale=2&${originMarker}&${destMarker}&${stopMarkers.join("&")}&key=${apiKey}`;
 }
 
+// El latido repite la última lectura del GPS mientras siga valiendo; pasado esto se
+// calla, para que el panel no enseñe un punto viejo como si fuera de ahorita. Son los
+// mismos dos minutos que el panel ya usa para dejar de perseguir el punto en el mapa.
+const EDAD_MAXIMA_PARA_REPETIR = 120000;
+
 export default function RutaPage() {
   const router = useRouter();
   const [authChecked, setAuthChecked] = useState(false);
@@ -663,6 +668,8 @@ export default function RutaPage() {
   // del dato, que es lo que hacía el letrero de "activo".
 
   const ultimoEnvioRef = useRef({ lat: null, lng: null, cuando: 0 });
+  // La última lectura BUENA del GPS, con su hora.
+  const ultimaLecturaRef = useRef(null);
 
   // La precisión no se manda: no hay columna donde guardarla. Se usa aquí para tirar
   // las lecturas malas antes de que salgan, que es donde de verdad sirve.
@@ -697,14 +704,13 @@ export default function RutaPage() {
     setSharingGps(true);
     localStorage.setItem("rutaGps", "on");
 
-    let ultima = null;
     gpsWatchRef.current = navigator.geolocation.watchPosition(
       (pos) => {
         const { latitude: lat, longitude: lng, accuracy } = pos.coords;
         // Una lectura de más de 150 metros de error no dice dónde está: dice en qué
         // colonia anda. Mandarla hace que el punto salte por el mapa.
         if (accuracy != null && accuracy > 150) return;
-        ultima = { lat, lng, accuracy };
+        ultimaLecturaRef.current = { lat, lng, accuracy, cuando: Date.now() };
 
         const previo = ultimoEnvioRef.current;
         const movido = previo.lat === null ? Infinity : metrosEntre(previo.lat, previo.lng, lat, lng);
@@ -719,12 +725,49 @@ export default function RutaPage() {
     );
 
     // Latido: si lleva rato sin moverse, igual se avisa que sigue ahí.
+    //
+    // Pero SOLO si la lectura todavía vale. El latido repetía la última lectura
+    // tuviera la edad que tuviera, así que si el GPS se callaba —adentro de una
+    // bodega, en un túnel— y la pantalla seguía despierta, el panel marcaba
+    // "hace 5 s" sobre una esquina donde el repartidor ya no estaba. Mentir
+    // diciendo que es reciente es peor que decir que no se sabe: el dueño te
+    // manda a buscarlo a donde no está. Que el dato esté viejo tiene que verse.
     gpsSendRef.current = setInterval(() => {
+      const ultima = ultimaLecturaRef.current;
       if (!ultima) return;
+      if (Date.now() - ultima.cuando > EDAD_MAXIMA_PARA_REPETIR) return;
       if (Date.now() - ultimoEnvioRef.current.cuando > 25000) {
         sendLocation(ultima.lat, ultima.lng);
       }
     }, 10000);
+  }, [sendLocation]);
+
+  // Al volver de Google Maps, preguntar de una vez en vez de esperar al GPS.
+  //
+  // Mientras él navega, el teléfono CONGELA esta pantalla: no corre el reloj ni llega
+  // ninguna lectura, y por eso el panel llega a decir "hace 5 minutos". Eso no lo
+  // arregla ningún código —es el teléfono, no nosotros—, pero el regreso sí: antes
+  // había que esperar a que el GPS consiguiera un amarre nuevo, porque el vigilante
+  // no acepta lecturas de más de 5 segundos. Adentro del carro eso tarda. Aquí se
+  // pide una con manga ancha, que el teléfono contesta de inmediato con la que ya
+  // tiene, y el punto se pone al día en cuanto él mira la pantalla.
+  useEffect(() => {
+    const alVolver = () => {
+      if (document.visibilityState !== "visible") return;
+      if (gpsWatchRef.current === null) return; // no está compartiendo: no se le pide nada
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          const { latitude: lat, longitude: lng, accuracy } = pos.coords;
+          if (accuracy != null && accuracy > 150) return;
+          ultimaLecturaRef.current = { lat, lng, accuracy, cuando: Date.now() };
+          sendLocation(lat, lng);
+        },
+        () => {},
+        { enableHighAccuracy: false, maximumAge: 30000, timeout: 8000 }
+      );
+    };
+    document.addEventListener("visibilitychange", alVolver);
+    return () => document.removeEventListener("visibilitychange", alVolver);
   }, [sendLocation]);
 
   const apagarWatch = useCallback(() => {
