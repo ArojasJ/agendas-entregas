@@ -179,3 +179,27 @@ mercancía. Ver `migrations/2026-11-24-sacar-de-la-bodega.sql`.
 
 - **No crees entregas de prueba con la fecha de hoy.** Le mueven la ruta al repartidor
   que está trabajando. Usa `scripts/fechaDePrueba.mjs`, que las manda 400 días adelante.
+
+- **El orden de la ruta se guarda en la base, no en el celular.** Vivía en
+  `localStorage.setItem("rutaOrder", …)`, o sea en la memoria de ESE teléfono: el panel
+  nunca pudo verlo. El dueño veía la parada 1 en Gómez Palacio mientras el repartidor
+  llevaba esa misma como la 7, y si él movía una con las flechas, menos. Ahora se copia
+  a `bookings.orden_ruta` con `PATCH /api/panel/ruta`. **localStorage sigue mandando en
+  el celular** —en la calle la ruta tiene que abrir sin señal—; la base es la copia para
+  que el panel numere igual. **Quien no tenga `orden_ruta` sale con un punto, no con un
+  número inventado:** dos pantallas numerando distinto no sirven ninguna de las dos. Ver
+  `migrations/2026-12-01-el-orden-de-la-ruta-se-guarda.sql`.
+
+- **Ruta en vivo también es un mapa de la casa.** Se quedó un mes con el código viejo
+  mientras el del repartidor se arreglaba: geocodificaba el TEXTO de cada dirección cada
+  vez que se abría, y cuando Google no entendía una hacía `return` — **esa parada
+  desaparecía sin avisar**, y un mapa con 6 pines de 7 entregas se ve igual de bien que
+  uno completo. Ahora lee `lat/lng` y dice en pantalla cuántas no pudo ubicar. También
+  filtraba `type === "domicilio"` a secas, así que las paradas de paquetería nunca
+  salían. **Si arreglas un mapa, arregla los dos.**
+
+- **El punto del repartidor tiene que ganarle a todo lo demás.** Era una flecha de
+  tamaño 6 contra paradas de tamaño 14, y como él siempre está parado JUNTO a la entrega
+  que va a hacer, quedaba debajo del pin rojo: el dueño lo reportó como "en ningún lugar
+  me sale el puntito". Es lo único que se mueve en esa pantalla y hay que encontrarlo de
+  un vistazo — punto grande, halo y `zIndex` por encima de todo.

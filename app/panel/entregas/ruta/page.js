@@ -259,6 +259,35 @@ export default function RutaPage() {
     }
   }, [order]);
 
+  // El mismo orden, pero también en la base, para que el panel vea lo que ve él.
+  //
+  // localStorage sigue siendo la fuente de aquí: en la calle se abre esta pantalla sin
+  // señal y el orden tiene que estar al instante. Lo de la base es una COPIA para que
+  // Ruta en vivo numere igual. Si falla, la ruta del repartidor no se entera.
+  //
+  // Va con retraso porque mover tres paradas seguidas con las flechas son tres cambios
+  // en dos segundos, y no hay por qué escribir la base tres veces.
+  const ultimoOrdenMandado = useRef("");
+  useEffect(() => {
+    if (order.length === 0) return;
+    const comoQuedo = order.join(",");
+    if (comoQuedo === ultimoOrdenMandado.current) return;
+
+    const cuandoSeCalme = setTimeout(() => {
+      ultimoOrdenMandado.current = comoQuedo;
+      fetch("/api/panel/ruta", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json", "x-panel-token": getPanelToken() },
+        body: JSON.stringify({ fecha: today, ids: order }),
+      }).catch(() => {
+        // Sin señal no se reintenta solo: el siguiente movimiento vuelve a mandarlo
+        // entero, y un orden a medias sería peor que uno viejo.
+        ultimoOrdenMandado.current = "";
+      });
+    }, 1200);
+    return () => clearTimeout(cuandoSeCalme);
+  }, [order, today]);
+
   // Guardar el modo y la parada, pero NO en el primer pintado.
   //
   // Estos dos efectos corrían al montar con los valores iniciales —"review" y 0— y

@@ -1,7 +1,6 @@
 "use client";
 import { useEffect, useRef, useState, useCallback } from "react";
 import { useRouter } from "next/navigation";
-import { geoAddress } from "@/lib/address";
 
 const ORIGIN = { lat: 25.5464865, lng: -103.4497847 };
 const DESTINATION = { lat: 25.572988616868752, lng: -103.51420759387985 };
@@ -38,6 +37,7 @@ export default function LiveTrackingPage() {
   const mapRef = useRef(null);
   const mapInstanceRef = useRef(null);
   const driverMarkerRef = useRef(null);
+  const haloRef = useRef(null);
   const stopMarkersRef = useRef([]);
   const originMarkerRef = useRef(null);
   const destMarkerRef = useRef(null);
@@ -69,17 +69,19 @@ export default function LiveTrackingPage() {
     const token = localStorage.getItem("panelToken") || "";
     const today = getTodayDate();
 
+    // Las paradas de HOY, de la misma fuente que lee el repartidor.
+    //
+    // Antes pedía /api/bookings: las 3,524 entregas de la historia —2.6 MB— para
+    // quedarse con siete. Y filtraba `type === "domicilio"` a secas, así que las
+    // paradas de paquetería no salían en el mapa aunque el repartidor sí las lleva.
     const [resB, resL] = await Promise.all([
-      fetch("/api/bookings", { headers: { "x-panel-token": token } }),
+      fetch(`/api/panel/ruta?fecha=${today}`, { headers: { "x-panel-token": token } }),
       fetch("/api/driver-location", { headers: { "x-panel-token": token } }),
     ]);
 
     if (resB.ok) {
       const data = await resB.json();
-      const todayDom = (data.bookings || []).filter(
-        b => b.type === "domicilio" && b.date === today
-      );
-      setBookings(todayDom);
+      setBookings(data.paradas || []);
     }
 
     if (resL.ok) {
@@ -195,55 +197,54 @@ export default function LiveTrackingPage() {
     stopMarkersRef.current.forEach(m => m.setMap(null));
     stopMarkersRef.current = [];
 
-    const pendingOnly = bookings.filter(b => b.delivery_status !== "entregado");
-    const deliveredOnly = bookings.filter(b => b.delivery_status === "entregado");
-
-    [...pendingOnly, ...deliveredOnly].forEach((bk, idx) => {
+    // El lugar ya está guardado: aquí NO se vuelve a preguntar.
+    //
+    // Esta pantalla seguía geocodificando el TEXTO de cada dirección, una por una, cada
+    // vez que se abría —justo lo que dejamos de hacer en el mapa del repartidor—. Y
+    // cuando Google no entendía una, el código hacía `return` y esa parada no se
+    // dibujaba: podías estar viendo 6 pines con 7 entregas, sin aviso.
+    bookings.forEach((bk) => {
       const isDelivered = bk.delivery_status === "entregado";
-      const addressParts = geoAddress(bk);
-      if (!addressParts && !bk.location_url) return;
+      if (bk.lat == null || bk.lng == null) return;
+      const pos = { lat: Number(bk.lat), lng: Number(bk.lng) };
 
-      const label = isDelivered ? "✓" : String(pendingOnly.indexOf(bk) + 1);
+      // El número es el del repartidor, no el de esta pantalla. Si todavía no optimiza,
+      // la parada sale sin número en vez de inventarle uno que no coincide con el suyo.
+      const label = isDelivered ? "✓" : bk.orden_ruta ? String(bk.orden_ruta) : "•";
       const color = isDelivered ? "#22c55e" : "#ef4444";
 
-      const geocoder = new window.google.maps.Geocoder();
-      geocoder.geocode({ address: addressParts, region: "mx" }, (results, status) => {
-        if (status !== "OK" || !results[0]) return;
-        const pos = results[0].geometry.location;
-        const marker = new window.google.maps.Marker({
-          position: pos,
-          map: mapInstanceRef.current,
-          title: bk.fullName || bk.instagram || "",
-          label: {
-            text: label,
-            color: "#fff",
-            fontWeight: "bold",
-            fontSize: "11px",
-          },
-          icon: {
-            path: window.google.maps.SymbolPath.CIRCLE,
-            scale: 14,
-            fillColor: color,
-            fillOpacity: 1,
-            strokeColor: "#fff",
-            strokeWeight: 2,
-          },
-          zIndex: isDelivered ? 5 : 20,
-        });
-
-        const info = new window.google.maps.InfoWindow({
-          content: `<div style="color:#000;font-size:13px;font-weight:bold;padding:4px 8px;max-width:200px">
-            ${bk.instagram ? `@${bk.instagram.replace(/^@/, "")}` : bk.fullName}<br>
-            <span style="font-weight:normal;font-size:11px">${bk.address || ""}</span>
-            ${bk.products ? `<br><span style="color:#6b7280;font-size:10px">${bk.products}</span>` : ""}
-            ${isDelivered ? '<br><span style="color:#16a34a;font-weight:bold">✓ Entregado</span>' : ""}
-          </div>`,
-        });
-        marker.addListener("click", () => info.open(mapInstanceRef.current, marker));
-        stopMarkersRef.current.push(marker);
+      const marker = new window.google.maps.Marker({
+        position: pos,
+        map: mapInstanceRef.current,
+        title: bk.fullName || bk.instagram || "",
+        label: { text: label, color: "#fff", fontWeight: "bold", fontSize: "11px" },
+        icon: {
+          path: window.google.maps.SymbolPath.CIRCLE,
+          scale: 14,
+          fillColor: color,
+          fillOpacity: 1,
+          strokeColor: "#fff",
+          strokeWeight: 2,
+        },
+        zIndex: isDelivered ? 5 : 20,
       });
+
+      const info = new window.google.maps.InfoWindow({
+        content: `<div style="color:#000;font-size:13px;font-weight:bold;padding:4px 8px;max-width:200px">
+          ${bk.instagram ? `@${bk.instagram.replace(/^@/, "")}` : bk.fullName}<br>
+          <span style="font-weight:normal;font-size:11px">${bk.address || ""}</span>
+          ${bk.products ? `<br><span style="color:#6b7280;font-size:10px">${bk.products}</span>` : ""}
+          ${isDelivered ? '<br><span style="color:#16a34a;font-weight:bold">✓ Entregado</span>' : ""}
+        </div>`,
+      });
+      marker.addListener("click", () => info.open(mapInstanceRef.current, marker));
+      stopMarkersRef.current.push(marker);
     });
   }, [mapReady, bookings]);
+
+  // Cuántas paradas de hoy no tienen lugar guardado: esas no se pueden dibujar, y
+  // callarlo es lo que hacía que faltaran pines sin que nadie se enterara.
+  const sinUbicar = bookings.filter((b) => b.lat == null || b.lng == null).length;
 
   // ── Actualizar marcador de la repartidora ─────────────
   useEffect(() => {
@@ -253,22 +254,45 @@ export default function LiveTrackingPage() {
     if (driverMarkerRef.current) {
       driverMarkerRef.current.setPosition(pos);
     } else {
+      // El punto del repartidor era una flechita de tamaño 6 y las paradas son círculos
+      // de 14: menos de la mitad. Y como él siempre está parado JUNTO a la entrega que
+      // va a hacer, su flecha quedaba debajo del pin rojo. El dueño lo reportó como
+      // "en ningún lugar me sale el puntito", y tenía razón: no se veía.
+      //
+      // Ahora es un punto azul con un halo claro alrededor, más grande que una parada y
+      // por encima de todo. Es la única cosa de esta pantalla que se mueve: tiene que
+      // encontrarse de un vistazo.
       driverMarkerRef.current = new window.google.maps.Marker({
         position: pos,
         map: mapInstanceRef.current,
-        title: "Repartidora",
+        title: "Repartidor — en vivo",
         icon: {
-          path: window.google.maps.SymbolPath.FORWARD_CLOSED_ARROW,
-          scale: 6,
+          path: window.google.maps.SymbolPath.CIRCLE,
+          scale: 10,
           fillColor: "#38bdf8",
           fillOpacity: 1,
           strokeColor: "#fff",
-          strokeWeight: 2,
-          rotation: 0,
+          strokeWeight: 3,
         },
-        zIndex: 100,
+        zIndex: 999,
+      });
+      haloRef.current = new window.google.maps.Marker({
+        position: pos,
+        map: mapInstanceRef.current,
+        clickable: false,
+        icon: {
+          path: window.google.maps.SymbolPath.CIRCLE,
+          scale: 22,
+          fillColor: "#38bdf8",
+          fillOpacity: 0.22,
+          strokeColor: "#38bdf8",
+          strokeOpacity: 0.55,
+          strokeWeight: 1.5,
+        },
+        zIndex: 998,
       });
     }
+    if (haloRef.current) haloRef.current.setPosition(pos);
 
     // Solo se sigue un punto que de verdad sea de ahora: perseguir uno viejo mueve el
     // mapa a donde el repartidor estuvo hace horas.
@@ -346,6 +370,14 @@ export default function LiveTrackingPage() {
                 <span className="w-3 h-3 rounded-full bg-red-500 inline-block" />
                 Pendiente de entrega
               </div>
+              {/* Una parada sin lugar guardado no se puede dibujar. Antes desaparecía
+                  calladita; ahora se dice, porque el mapa incompleto se ve igual de
+                  bien que el completo. */}
+              {sinUbicar > 0 && (
+                <div className="flex items-center gap-2 text-xs text-amber-400 font-semibold pt-1 border-t border-slate-700">
+                  {sinUbicar === 1 ? "1 parada sin ubicar" : `${sinUbicar} paradas sin ubicar`} — no salen en el mapa
+                </div>
+              )}
               <div className="flex items-center gap-2 text-xs text-slate-300">
                 <span className="w-3 h-3 rounded-full bg-emerald-500 inline-block" />
                 Entregado
@@ -410,10 +442,13 @@ export default function LiveTrackingPage() {
                     <p className="px-4 py-2 text-[10px] font-black text-amber-400 uppercase tracking-widest bg-slate-950/50">
                       Pendientes — {pending.length}
                     </p>
-                    {pending.map((bk, idx) => (
+                    {pending.map((bk) => (
                       <div key={bk.id} className="px-4 py-3 border-b border-slate-800 flex items-start gap-3 hover:bg-slate-800/50 transition-colors">
                         <span className="w-6 h-6 rounded-lg bg-red-500 text-white text-[11px] font-black flex items-center justify-center shrink-0 mt-0.5">
-                          {idx + 1}
+                          {/* El número del repartidor, no el renglón de esta lista:
+                              si el mapa dice una cosa y la lista otra, no sirve
+                              ninguna de las dos. */}
+                          {bk.orden_ruta ?? "•"}
                         </span>
                         <div className="min-w-0 flex-1">
                           <p className="text-sm font-bold text-white truncate">
