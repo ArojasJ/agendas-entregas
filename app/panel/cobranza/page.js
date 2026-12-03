@@ -3,6 +3,7 @@ import { useEffect, useState, useMemo } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { mensajeDeCobranza, usuarioDeInstagram, linkDeInstagram, telefonoWhatsApp } from "@/lib/mensajeCobranza";
+import { leerCifra, limpiarAlEscribir } from "@/lib/cifras";
 
 export default function CobranzaPage() {
   const router = useRouter();
@@ -105,8 +106,11 @@ export default function CobranzaPage() {
 
   const handleAbono = async (e) => {
     e.preventDefault();
-    if (!abonoAmount || Number(abonoAmount) <= 0) return showToast("Ingresa una cantidad válida", "error");
-    if (Number(abonoAmount) > selectedSale.remaining) return showToast("El abono no puede ser mayor al adeudo", "error");
+    // Un "$500" pegado daba NaN, y NaN no es menor ni mayor que nada: se colaba por
+    // los dos filtros y el abono llegaba al servidor en null. Ver lib/cifras.js.
+    const monto = leerCifra(abonoAmount);
+    if (monto === null || monto <= 0) return showToast("Ingresa una cantidad válida", "error");
+    if (monto > selectedSale.remaining) return showToast("El abono no puede ser mayor al adeudo", "error");
 
     setSaving(true);
     try {
@@ -114,7 +118,7 @@ export default function CobranzaPage() {
       const res = await fetch("/api/payments", {
         method: "POST",
         headers: { "Content-Type": "application/json", "x-panel-token": token },
-        body: JSON.stringify({ sale_id: selectedSale.id, amount: Number(abonoAmount) })
+        body: JSON.stringify({ sale_id: selectedSale.id, amount: monto })
       });
       if (res.ok) {
         showToast("Abono registrado con éxito", "success");
@@ -391,7 +395,7 @@ export default function CobranzaPage() {
                   required
                   max={selectedSale.remaining}
                   value={abonoAmount}
-                  onChange={e => setAbonoAmount(e.target.value)}
+                  onChange={e => setAbonoAmount(limpiarAlEscribir(e.target.value))}
                   className="w-full pl-9 pr-4 py-3 rounded-xl bg-slate-50 border border-slate-200 text-slate-900 text-xl font-bold focus:outline-none focus:border-emerald-500"
                 />
               </div>

@@ -192,6 +192,28 @@ mercancía. Ver `migrations/2026-11-24-sacar-de-la-bodega.sql`.
   texto fijo:** decirle "el día de hoy vence" a quien vence mañana es mentirle a la
   clienta con el dinero de por medio.
 
+- **`Number(x) || 0` convierte un dedazo en un CERO silencioso.** `Number("$615.61")` no
+  es 615.61: es `NaN`, y ese `|| 0` lo vuelve cero. El dueño copiaba el costo de su
+  calculadora —que lo da con signo de pesos—, lo pegaba en la variante y la pantalla le
+  contestaba **"Producto actualizado"** mientras guardaba 0. Pasó ocho veces con las
+  muñequeras Coach y también en un producto recién creado; esas piezas entraban al
+  inventario contadas como **ganancia completa**. Se vio poniendo un vigía sobre la base
+  que mira `xmin`, el número de transacción de cada renglón: cambia aunque se reescriba
+  el mismo valor, y así se supo que el guardado SÍ llegaba y lo que traía era un cero.
+  En los abonos era peor: `NaN <= 0` es **falso** y `NaN > deuda` también, así que
+  "$500" se colaba por los dos filtros y llegaba al servidor como `null`.
+  **Toda cantidad que escriba una persona se lee con `leerCifra()` de `lib/cifras.js`**,
+  que entiende `$`, millares y la coma decimal, y devuelve **`null` —nunca cero—** cuando
+  no se puede leer. Los campos se limpian al teclear con `limpiarAlEscribir()`, para que
+  se vea que el pegado quedó bien, y `cifraIlegible()` detiene el guardado en vez de
+  tragarse un cero. Ver `scripts/prueba-cifras.mjs` y `scripts/e2e-costo-pegado.mjs`.
+
+- **Las variantes salen barajadas cada vez que guardas.** La consulta las pide sin decir
+  en qué orden, y Postgres las entrega en el orden físico del disco, que cambia cada vez
+  que se actualiza una fila —y guardar actualiza TODAS—. Medido: NEGRA se movió del lugar
+  3 al 5 con un solo guardado. Quien edite un producto de ocho colores no encuentra dos
+  veces el mismo en el mismo lugar.
+
 - **No crees entregas de prueba con la fecha de hoy.** Le mueven la ruta al repartidor
   que está trabajando. Usa `scripts/fechaDePrueba.mjs`, que las manda 400 días adelante.
 

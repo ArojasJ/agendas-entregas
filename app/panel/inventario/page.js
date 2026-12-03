@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState, useMemo, Suspense } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
+import { leerCifra, leerPiezas, limpiarAlEscribir, cifraIlegible } from "@/lib/cifras";
 
 export default function InventarioPage() {
   return (
@@ -172,8 +173,8 @@ function InventarioContent() {
   };
 
   const calculateMargin = () => {
-    const c = Number(form.cost) || 0;
-    const p = Number(form.price) || 0;
+    const c = leerCifra(form.cost) ?? 0;
+    const p = leerCifra(form.price) ?? 0;
     if (p === 0) return 0;
     return (((p - c) / p) * 100).toFixed(1);
   };
@@ -181,10 +182,9 @@ function InventarioContent() {
   // Margen de un precio y un costo sueltos. Devuelve null mientras falte alguno,
   // para no enseñar un 100% falso cuando todavía no se escribe el costo.
   const margenDe = (costo, precio) => {
-    if (String(costo ?? "").trim() === "" || String(precio ?? "").trim() === "") return null;
-    const c = Number(costo);
-    const p = Number(precio);
-    if (!Number.isFinite(c) || !Number.isFinite(p) || p <= 0) return null;
+    const c = leerCifra(costo);
+    const p = leerCifra(precio);
+    if (c === null || p === null || p <= 0) return null;
     return ((p - c) / p) * 100;
   };
 
@@ -210,8 +210,15 @@ function InventarioContent() {
     setVariants(prev => prev.filter(v => v._key !== key));
   };
 
+  // Los campos de dinero se limpian al vuelo. El dueño copia el costo de su calculadora
+  // y llega con signo de pesos —"$615.61"—; `Number()` no sabe leer eso y el código lo
+  // convertía en CERO sin avisar, con la pantalla diciendo "Producto actualizado".
+  // Ver lib/cifras.js. Se limpia aquí para que lo vea quedar bien al pegarlo.
+  const CAMPOS_DE_CIFRA = ["cost", "price", "stock"];
+
   const updateVariantRow = (key, field, value) => {
-    setVariants(prev => prev.map(v => v._key === key ? { ...v, [field]: value } : v));
+    const limpio = CAMPOS_DE_CIFRA.includes(field) ? limpiarAlEscribir(value) : value;
+    setVariants(prev => prev.map(v => v._key === key ? { ...v, [field]: limpio } : v));
   };
 
   // ── Save ──
@@ -226,6 +233,15 @@ function InventarioContent() {
     }
     if (hasVariants && variants.some(v => !v.name.trim())) {
       showToast("Todas las variantes deben tener nombre.", "error"); return;
+    }
+    // Antes de guardar: ninguna cifra ilegible se convierte en cero a la callada. Si
+    // algo quedó escrito y no se puede leer, se para aquí y se dice cuál.
+    const ilegible = hasVariants
+      ? variants.find(v => cifraIlegible(v.cost) || cifraIlegible(v.price) || cifraIlegible(v.stock))
+      : (cifraIlegible(form.cost) || cifraIlegible(form.price) || cifraIlegible(form.stock) ? form : null);
+    if (ilegible) {
+      showToast(`No se entiende el costo o el precio de ${ilegible.name || "el producto"}. Escribe solo la cantidad.`, "error");
+      return;
     }
 
     if (barcodeError) { showToast(barcodeError, "error"); return; }
@@ -244,7 +260,7 @@ function InventarioContent() {
       if (hasVariants) {
         productData.cost = 0;
         productData.price = 0;
-        productData.stock = variants.reduce((s, v) => s + (Number(v.stock) || 0), 0);
+        productData.stock = variants.reduce((s, v) => s + (leerPiezas(v.stock) ?? 0), 0);
         productData.barcode = "";
         productData.skipStockAudit = true; // El stock del padre es derivado; el log real está en la variante
       }
@@ -271,7 +287,7 @@ function InventarioContent() {
         }
         for (const v of variants) {
           const vImgs = (v.varImages || []).map(i => i.src);
-          const vData = { name: v.name, sku: v.sku, barcode: v.barcode, cost: Number(v.cost) || 0, price: Number(v.price) || 0, stock: Number(v.stock) || 0, image_url: vImgs[0] || null, images: vImgs.slice(1) };
+          const vData = { name: v.name, sku: v.sku, barcode: v.barcode, cost: leerCifra(v.cost) ?? 0, price: leerCifra(v.price) ?? 0, stock: leerPiezas(v.stock) ?? 0, image_url: vImgs[0] || null, images: vImgs.slice(1) };
           if (v.id) {
             const vRes = await fetch("/api/products/variants", {
               method: "PATCH",
@@ -693,7 +709,7 @@ function InventarioContent() {
                     <label className="block text-xs font-semibold text-slate-500 mb-1.5 uppercase tracking-wider">Costo *</label>
                     <div className="relative">
                       <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500 font-medium">$</span>
-                      <input required type="number" step="0.01" value={form.cost} onChange={e => setForm({ ...form, cost: e.target.value })}
+                      <input required type="text" inputMode="decimal" value={form.cost} onChange={e => setForm({ ...form, cost: limpiarAlEscribir(e.target.value) })}
                         className="w-full pl-7 pr-3 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm text-slate-900 focus:outline-none focus:border-emerald-500 transition-all" placeholder="0.00" />
                     </div>
                   </div>
@@ -701,13 +717,13 @@ function InventarioContent() {
                     <label className="block text-xs font-semibold text-emerald-400 mb-1.5 uppercase tracking-wider">Venta *</label>
                     <div className="relative">
                       <span className="absolute left-3 top-1/2 -translate-y-1/2 text-emerald-400 font-bold">$</span>
-                      <input required type="number" step="0.01" value={form.price} onChange={e => setForm({ ...form, price: e.target.value })}
+                      <input required type="text" inputMode="decimal" value={form.price} onChange={e => setForm({ ...form, price: limpiarAlEscribir(e.target.value) })}
                         className="w-full pl-7 pr-3 py-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-600 font-bold text-sm focus:outline-none focus:border-emerald-500 transition-all" placeholder="0.00" />
                     </div>
                   </div>
                   <div>
                     <label className="block text-xs font-semibold text-slate-500 mb-1.5 uppercase tracking-wider">Stock</label>
-                    <input type="number" value={form.stock} onChange={e => setForm({ ...form, stock: e.target.value })}
+                    <input type="text" inputMode="numeric" value={form.stock} onChange={e => setForm({ ...form, stock: limpiarAlEscribir(e.target.value) })}
                       className="w-full px-4 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm text-slate-900 focus:outline-none focus:border-emerald-500 transition-all" placeholder="0" />
                   </div>
                 </div>

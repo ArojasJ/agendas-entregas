@@ -4,6 +4,7 @@ import { useRouter, useParams } from "next/navigation";
 import Link from "next/link";
 import EditarVenta from "./EditarVenta";
 import { cajasDeTexto } from "@/lib/constants";
+import { leerCifra, limpiarAlEscribir } from "@/lib/cifras";
 import CajasTrasCancelar from "../../CajasTrasCancelar";
 import ElegirUbicacion from "../../ElegirUbicacion";
 
@@ -291,8 +292,11 @@ export default function SaleDetailPage() {
 
   const handleAbono = async (e) => {
     e.preventDefault();
-    if (!abonoAmount || Number(abonoAmount) <= 0) return showToast("Ingresa una cantidad válida", "error");
-    if (Number(abonoAmount) > deuda) return showToast("El abono no puede ser mayor al adeudo", "error");
+    // Un "$500" pegado daba NaN, y NaN no es menor ni mayor que nada: se colaba por
+    // los dos filtros y el abono llegaba al servidor en null. Ver lib/cifras.js.
+    const monto = leerCifra(abonoAmount);
+    if (monto === null || monto <= 0) return showToast("Ingresa una cantidad válida", "error");
+    if (monto > deuda) return showToast("El abono no puede ser mayor al adeudo", "error");
 
     setSavingAbono(true);
     try {
@@ -300,7 +304,7 @@ export default function SaleDetailPage() {
       const res = await fetch("/api/payments", {
         method: "POST",
         headers: { "Content-Type": "application/json", "x-panel-token": token },
-        body: JSON.stringify({ sale_id: sale.id, amount: Number(abonoAmount) })
+        body: JSON.stringify({ sale_id: sale.id, amount: monto })
       });
       if (res.ok) {
         showToast("Abono registrado con éxito", "success");
@@ -1054,7 +1058,7 @@ export default function SaleDetailPage() {
                   required
                   max={deuda}
                   value={abonoAmount}
-                  onChange={e => setAbonoAmount(e.target.value)}
+                  onChange={e => setAbonoAmount(limpiarAlEscribir(e.target.value))}
                   className="w-full pl-9 pr-4 py-3 rounded-xl bg-slate-50 border border-slate-200 text-slate-900 text-xl font-bold focus:outline-none focus:border-emerald-500"
                 />
               </div>

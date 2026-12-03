@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState, useMemo, useRef } from "react";
 import { cajasDeTexto, etiquetaDeLugar } from "@/lib/constants";
+import { leerCifra } from "@/lib/cifras";
 import ElegirUbicacion from "../ElegirUbicacion";
 
 export default function PosPage() {
@@ -699,7 +700,7 @@ export default function PosPage() {
                 min="0"
                 max={discountType === "%" ? 100 : undefined}
                 value={discount}
-                onChange={e => setDiscount(Number(e.target.value) || 0)}
+                onChange={e => setDiscount(leerCifra(e.target.value) ?? 0)}
                 className="w-full pl-6 pr-2 py-1.5 rounded-lg bg-slate-100 border border-transparent text-right focus:border-emerald-500 focus:outline-none text-sm"
               />
             </div>
@@ -800,7 +801,7 @@ export default function PosPage() {
                         id="enganche"
                         type="number"
                         value={downPayment}
-                        onChange={e => setDownPayment(Number(e.target.value) || 0)}
+                        onChange={e => setDownPayment(leerCifra(e.target.value) ?? 0)}
                         onKeyDown={e => { if (e.key === "Enter") intentarCobrar(); }}
                         className="w-full pl-9 pr-4 py-3 rounded-xl bg-slate-50 border border-slate-200 text-slate-900 text-xl font-bold focus:outline-none focus:border-amber-500"
                       />
