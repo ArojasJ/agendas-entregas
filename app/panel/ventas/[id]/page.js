@@ -649,24 +649,35 @@ export default function SaleDetailPage() {
               // Lo que ya se metió en un paquete salió de la caja aunque todavía no se
               // entregue: mandar a alguien a buscarlo a la caja sería mandarlo en balde.
               const porEntregar = (sale.sale_items || []).filter((i) => i.delivery_status !== "delivered");
+              // Ya salió todo: de esta compra no queda nada en ninguna caja. `sales.ubicacion`
+              // sigue diciendo "caja 54" porque se escribe al vender y solo se borra cuando la
+              // clienta ya no tiene NADA en la bodega, así que preguntárselo manda a alguien a
+              // una caja de la que la mercancía se fue hace rato. Pasó al marcar entregado un
+              // paquete: el renglón decía ENTREGADO y arriba decía Caja 54.
+              const todoEntregado = (sale.sale_items || []).length > 0 && porEntregar.length === 0;
               const empacados = porEntregar.filter((i) => i.paquete_booking_id);
               const guardados = porEntregar.filter((i) => !i.paquete_booking_id);
               const todoEnPaquete = empacados.length > 0 && guardados.length === 0;
 
-              const enCaja = !todoEnPaquete && sale.ubicacion === "caja" && sale.caja != null;
-              const enEstante = !todoEnPaquete && sale.ubicacion === "estante";
+              const enCaja = !todoEntregado && !todoEnPaquete && sale.ubicacion === "caja" && sale.caja != null;
+              const enEstante = !todoEntregado && !todoEnPaquete && sale.ubicacion === "estante";
               // Las demás cajas de la clienta. Si esta compra ya está en la única que
-              // tiene, repetirla no aporta: se omite.
-              const susCajas = cajasDeTexto(sale.clients?.box_1, sale.clients?.box_2)
-                .filter((n) => !(enCaja && n === Number(sale.caja)));
+              // tiene, repetirla no aporta: se omite. Y si ya se entregó todo, ninguna
+              // caja suya tiene que ver con ESTA compra: mandar a buscar ahí es el
+              // mismo error con otro número.
+              const susCajas = todoEntregado ? [] :
+                cajasDeTexto(sale.clients?.box_1, sale.clients?.box_2)
+                  .filter((n) => !(enCaja && n === Number(sale.caja)));
               // Lo que todavía se puede mover: lo entregado ya salió y lo empacado está
               // fuera de su caja esperando la entrega. Si no queda nada, no hay qué mover.
               const sePuedeMover = guardados.length > 0;
-              if (!todoEnPaquete && !enCaja && !enEstante && susCajas.length === 0 && !sePuedeMover) return null;
+              if (!todoEntregado && !todoEnPaquete && !enCaja && !enEstante && susCajas.length === 0 && !sePuedeMover) return null;
               return (
                 <div className="mb-3 px-4 py-3 rounded-2xl bg-slate-50 border border-slate-200 flex flex-wrap items-center gap-x-3 gap-y-1.5">
                   <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">Dónde está</span>
-                  {todoEnPaquete ? (
+                  {todoEntregado ? (
+                    <span className="text-sm font-black text-emerald-700 bg-emerald-100 px-2.5 py-1 rounded-lg">✅ Entregado</span>
+                  ) : todoEnPaquete ? (
                     <span className="text-sm font-black text-indigo-700 bg-indigo-100 px-2.5 py-1 rounded-lg">🎁 Paquete armado</span>
                   ) : enCaja ? (
                     <span className="text-sm font-black text-amber-700 bg-amber-100 px-2.5 py-1 rounded-lg tabular-nums">📦 Caja {sale.caja}</span>
@@ -674,6 +685,9 @@ export default function SaleDetailPage() {
                     <span className="text-sm font-black text-rose-700 bg-rose-100 px-2.5 py-1 rounded-lg">🏷️ Estante</span>
                   ) : (
                     <span className="text-sm font-bold text-slate-500">Sin lugar anotado</span>
+                  )}
+                  {todoEntregado && (
+                    <span className="text-xs text-slate-500">Ya salió de la bodega: no queda nada de esta compra guardado</span>
                   )}
                   {todoEnPaquete && (
                     <span className="text-xs text-slate-500">Listo para salir, ya fuera de su caja</span>

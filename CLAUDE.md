@@ -45,6 +45,16 @@ ahí el producto ya dejó de pertenecer a la venta, así que preguntarle a la ve
 mandaría a la bodega a la caja donde esa compra esté hoy y no a donde quedó la
 mercancía. Ver `migrations/2026-11-24-sacar-de-la-bodega.sql`.
 
+**Una venta con todo entregado no tiene lugar: tiene "Entregado".** `sales.ubicacion` se
+escribe al vender y solo se borra cuando la clienta ya no tiene NADA en la bodega
+(`liberarSiYaNoQuedaNada`), así que una venta entregada de una clienta que sigue
+teniendo otras cosas conserva su caja para siempre. El detalle de venta enseñaba
+"📦 Caja 54 · También tiene caja 7" debajo de un renglón que decía ENTREGADO: esa caja
+lleva vacía desde que la clienta se llevó su vestido, y la 54 ni siquiera estaba ya en
+su ficha. Había 93 ventas así —55 con caja y 38 con estante—. **Antes de enseñar un
+lugar hay que preguntar si queda algo por entregar**, igual que hace
+`loQueTieneGuardado()`. Ver `scripts/prueba-donde-esta-entregado.mjs`.
+
 ## Otras reglas que ya costaron caro
 
 - **Quitar un producto de una venta no lo saca de la caja.** El renglón se borra y el
