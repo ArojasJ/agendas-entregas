@@ -214,6 +214,17 @@ mercancía. Ver `migrations/2026-11-24-sacar-de-la-bodega.sql`.
   3 al 5 con un solo guardado. Quien edite un producto de ocho colores no encuentra dos
   veces el mismo en el mismo lugar.
 
+- **Paquetería no se corta por el día de hoy.** Las demás pestañas de Entregas enseñan
+  de hoy en adelante, y está bien: lo de ayer ya se entregó. Un paquete no: se agenda un
+  día y se cotiza, se arma y se manda otro. La tarjeta se iba de la pantalla al día
+  siguiente sin estar cerrada, y para prepararla o darla por entregada había que
+  acordarse de la fecha en que se agendó e ir a buscarla con el filtro. Mientras siga
+  pendiente se queda, por vieja que sea. **Cerrada es "Entregado" o "Intento fallido"**
+  —en paquetería ese segundo estado lo pone el dueño a mano cuando el envío ya no va a
+  salir: las 43 así no tienen producto adentro ni se prepararon nunca—. Y como la lista
+  ya no es de un solo día, **la tarjeta tiene que decir de qué día es** y su liga de
+  preparar lleva SU fecha, no la de hoy. Ver `scripts/prueba-paqueteria-pendiente.mjs`.
+
 - **No crees entregas de prueba con la fecha de hoy.** Le mueven la ruta al repartidor
   que está trabajando. Usa `scripts/fechaDePrueba.mjs`, que las manda 400 días adelante.
 

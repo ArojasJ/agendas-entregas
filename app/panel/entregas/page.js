@@ -31,6 +31,21 @@ function formatShortMX(dateStr) {
   });
 }
 
+// En paquetería la lista ya no es de un solo día: un paquete pendiente de hace meses
+// sigue en pantalla, así que la tarjeta tiene que decir de qué día es. El año solo se
+// escribe cuando no es el de hoy, para no llenar de ruido lo de esta temporada.
+function formatFechaTarjeta(dateStr) {
+  const d = parseLocalDate(dateStr);
+  if (!d || Number.isNaN(d.getTime())) return "Sin fecha";
+  const mismoAno = d.getFullYear() === new Date().getFullYear();
+  return d.toLocaleDateString("es-MX", {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    ...(mismoAno ? {} : { year: "numeric" }),
+  });
+}
+
 // "jueves 6 de noviembre". En el mensaje de confirmación la clienta necesita el día
 // completo: "puedes pasar a recoger" sin fecha se lee como "pasa cuando quieras", y
 // solo el nombre del día se confunde con el jueves de la semana que entra.
@@ -802,6 +817,19 @@ export default function PanelPage() {
   // se lleva por delante lo que se esté viendo en domicilio, bodega o paquetería.
   const viendoTodaFloreria = activeTab === "floreria" && verTodaFloreria;
 
+  // Paquetería no se puede cortar por el día de hoy como las demás pestañas. El paquete
+  // se agenda un día y se cotiza, se arma y se manda otro: la tarjeta desaparecía de la
+  // pantalla sin estar cerrada, y había que acordarse de la fecha en que se agendó para
+  // ir a buscarla y poder prepararla o darla por entregada. Mientras no esté resuelta se
+  // queda en pantalla por vieja que sea.
+  // Resuelta es "Entregado" —se mandó— o "Intento fallido": las 43 marcadas así no
+  // tienen producto adentro ni se prepararon nunca, o sea que alguien ya decidió.
+  const sigueAbiertoEnPaqueteria = (bk) => {
+    if (activeTab !== "paqueteria") return false;
+    const s = String(bk.delivery_status || "pendiente").toLowerCase();
+    return s !== "entregado" && s !== "no_entregado";
+  };
+
   const bookingsByTab = bookings.filter((bk) => {
     const t = String(bk.type || "").trim().toLowerCase();
     if (activeTab === "bodega") return t.includes("bod");
@@ -823,7 +851,8 @@ export default function PanelPage() {
     
     // Si no hay filtros, ocultamos las pasadas pero dejamos las de hoy y futuro.
     // Con "Todas" en florería no se corta por hoy: ese es justamente el punto.
-    if (!hasAnyFilter && !viendoTodaFloreria && date < today) return false;
+    // Y en paquetería un paquete pendiente tampoco se oculta por viejo: ver arriba.
+    if (!hasAnyFilter && !viendoTodaFloreria && !sigueAbiertoEnPaqueteria(bk) && date < today) return false;
 
     return true;
   });
@@ -1412,6 +1441,8 @@ export default function PanelPage() {
 
                     if (bk.type === "paqueteria") {
                       const pkg = parsePkgAddress(bk.address);
+                      const fechaBk = parseLocalDate(bk.date);
+                      const atrasado = fechaBk && fechaBk < today && sigueAbiertoEnPaqueteria(bk);
                       return (
                         <div
                           key={bk.id}
@@ -1441,7 +1472,11 @@ export default function PanelPage() {
                               </div>
                             </div>
                             <div className="text-right flex-shrink-0 ml-3">
-                              <p className="text-[10px] text-slate-400 uppercase tracking-wide">Adeudo</p>
+                              <p className="text-[10px] text-slate-400 uppercase tracking-wide">Agendado</p>
+                              <p className={`text-xs font-black leading-tight ${atrasado ? "text-rose-500" : "text-slate-600"}`}>
+                                {formatFechaTarjeta(bk.date)}
+                              </p>
+                              <p className="text-[10px] text-slate-400 uppercase tracking-wide mt-2">Adeudo</p>
                               <p className={`text-xl font-black leading-tight ${bk.amount_due > 0 ? "text-amber-500" : "text-slate-300"}`}>
                                 ${bk.amount_due || 0}
                               </p>
@@ -1526,6 +1561,21 @@ export default function PanelPage() {
                             >
                               <span>📅</span> Fecha
                             </button>
+                            {/* La liga lleva la fecha de ESTE paquete, no la de hoy: la pantalla
+                                de preparación trabaja por día y había que adivinar a qué día se
+                                agendó para encontrarlo. */}
+                            <Link
+                              href={`/panel/entregas/preparacion?tipo=paqueteria${bk.date ? `&fecha=${String(bk.date).slice(0, 10)}` : ""}`}
+                              onClick={(e) => e.stopPropagation()}
+                              className={`flex items-center gap-1.5 px-3 py-2 rounded-xl transition-colors border text-xs font-bold ${
+                                bk.preparado_at
+                                  ? "bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border-emerald-200"
+                                  : "bg-indigo-50 text-indigo-700 hover:bg-indigo-100 border-indigo-200"
+                              }`}
+                            >
+                              <span>{bk.preparado_at ? "✅" : "📦"}</span>
+                              {bk.preparado_at ? "Preparado" : "Preparar"}
+                            </Link>
                             <div className="ml-auto flex gap-2">
                               {isAdmin && (
                                 <button
@@ -1565,6 +1615,14 @@ export default function PanelPage() {
                                 <span className={`w-1.5 h-1.5 rounded-full ${dot}`} />
                                 {statusLabel}
                               </div>
+                              {/* En paquetería la lista ya no es de un solo día —una parada
+                                  pendiente se queda hasta que se cierre—, así que aquí sí
+                                  tiene que decir de qué día es. */}
+                              {activeTab === "paqueteria" && (
+                                <span className="text-[10px] font-black uppercase tracking-wider text-slate-500">
+                                  {formatFechaTarjeta(bk.date)}
+                                </span>
+                              )}
                             </div>
                           </div>
                         </div>
