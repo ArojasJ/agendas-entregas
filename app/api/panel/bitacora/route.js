@@ -25,7 +25,7 @@ export async function GET(req) {
       .select(`
         id, productos, hecha, hecha_at, hecha_por, created_at,
         clients ( name, instagram ),
-        sales!inner ( id, ubicacion, caja, status )
+        sales!inner ( id, ubicacion, caja, status, payment_method )
       `)
       // Una de cada diez ventas se cancela. Sin esto, su tarea se quedaba pendiente
       // para siempre pidiendo guardar algo que ya no se vendió.
@@ -63,6 +63,9 @@ export async function GET(req) {
       // Se lee de la venta, no de una copia: si se movió de caja, aquí sale la actual
       ubicacion: t.sales?.ubicacion || null,
       caja: t.sales?.caja ?? null,
+      // Un pedido web ya está pagado y nadie lo tocó: la pieza hay que ir a buscarla
+      // a la tienda antes de guardarla, y no hay que hablarle a la clienta a cobrar.
+      pedidoWeb: t.sales?.payment_method === "Pedido Web",
     });
   }
 

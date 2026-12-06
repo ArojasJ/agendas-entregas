@@ -97,7 +97,7 @@ export default function BitacoraPage() {
               ? "Consultando lo que se hizo ese día."
               : porSacar.length > 0
                 ? "Lo que hay que mover en la bodega: sacar lo que se quitó de una venta, y guardar lo que se vendió estando fuera."
-                : "Lo que hay que guardar al llegar a la bodega. Se anota solo cuando vendes estando fuera."}
+                : "Lo que hay que guardar al llegar a la bodega: lo que vendiste estando fuera y los pedidos web, que se pagan solos a cualquier hora."}
           </p>
         </div>
 
@@ -252,6 +252,11 @@ export default function BitacoraPage() {
                             <span className="text-sm font-bold text-slate-900">
                               {t.cliente}
                             </span>
+                            {t.pedidoWeb && (
+                              <span className="text-[10px] font-black uppercase px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-700">
+                                Pedido web · pagado
+                              </span>
+                            )}
                           </div>
 
                           <p className="text-xs text-slate-500 mt-0.5 leading-snug">

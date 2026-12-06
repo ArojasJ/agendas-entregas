@@ -1,6 +1,7 @@
 import crypto from "crypto";
 import { supabaseAdmin as supabase } from "@/lib/supabaseAdmin";
 import { VENTA_ESPERANDO_PAGO } from "@/lib/constants";
+import { acomodarPedidoWebPagado } from "@/lib/ubicaciones";
 
 export const dynamic = "force-dynamic";
 
@@ -70,8 +71,23 @@ export async function POST(req) {
 
     await supabase.from("payments").insert([{ sale_id: ventaId, amount: pagado }]);
 
-    console.log(`Pago confirmado: venta ${ventaId} por $${pagado}`);
-    return Response.json({ ok: true, venta: ventaId, pagado });
+    // La clienta pagó sola, a la hora que fuera, y nadie en la tienda se enteró: aquí
+    // mismo se le da caja o estante y queda el recado en la Bitácora de ir a guardarlo.
+    // Corre una sola vez porque el cambio de estado de arriba ya filtró los reintentos
+    // de MercadoPago. Si algo falla, el pago NO se deshace: la venta queda pagada y lo
+    // que se pierde es el acomodo, que se puede hacer a mano.
+    let acomodo = null;
+    try {
+      acomodo = await acomodarPedidoWebPagado(ventaId);
+    } catch (e) {
+      console.error("No se pudo acomodar el pedido web " + ventaId + ":", e);
+    }
+
+    console.log(
+      `Pago confirmado: venta ${ventaId} por $${pagado}` +
+        (acomodo ? ` · ${acomodo.tipo}${acomodo.caja ? " " + acomodo.caja : ""} (${acomodo.motivo})` : "")
+    );
+    return Response.json({ ok: true, venta: ventaId, pagado, acomodo });
   } catch (err) {
     console.error("Error en webhook de MercadoPago:", err);
     // 200 a propósito: si respondemos error, MercadoPago reintenta sin parar

@@ -248,6 +248,30 @@ lugar hay que preguntar si queda algo por entregar**, igual que hace
   por buena con el simulador: se prueba con un pago real.** Ver
   `scripts/prueba-firma-mercadopago.mjs`.
 
+- **Un pedido web pagado en línea no tiene a nadie enfrente.** Antes el pedido web era
+  un recado: la clienta pedía, alguien le hablaba, cobraba y al cobrar le elegía caja o
+  estante con la pantalla delante. Pagando en línea esa persona ya no existe —la venta
+  puede caer el sábado a las once de la noche, con la tienda cerrada hasta el lunes—,
+  así que las dos cosas que hacía tienen que pasar solas: darle lugar y dejar el recado
+  de ir a guardarlo. Sin eso el producto sale del inventario y se queda tirado sin que
+  nadie sepa que hay que guardarlo. Lo hace `acomodarPedidoWebPagado()` en
+  `lib/ubicaciones.js`, con las MISMAS reglas del mostrador (`proponerUbicacion()`).
+  **Corre al confirmarse el pago, no al apartar:** una reserva de 30 minutos que nadie
+  paga dejaría una caja apartada a nombre de nadie. **Y el recado va SIEMPRE**, a
+  diferencia del punto de venta, que solo lo deja cuando el admin vende fuera de la
+  bodega: ahí la trabajadora tiene el producto en la mano y guardarlo es parte del mismo
+  acto; aquí no hay nadie. El único camino que marca pagada una venta web es el webhook
+  de MercadoPago; si algún día hay otro, también tiene que acomodar.
+
+- **Dos pedidos web pagados a la vez pueden pedir la misma caja.** Las cajas libres se
+  consultan y se escriben en dos pasos, y en el mostrador eso nunca falló porque cobra
+  una persona a la vez; el aviso de `duenosDeCajas()` está hecho para que lo lea un
+  humano. Pagando solos no hay nadie leyendo. Por eso, después de escribir la caja se
+  vuelve a preguntar quién la tiene, y si ya salió otra dueña ese pedido se va al
+  **estante**, que no es de nadie: quedan dos recados de "Estante" y los acomoda una
+  persona. Revolver la mercancía de dos clientas en una caja cuesta mucho más que un
+  estante de más. Ver `scripts/prueba-pedido-web-acomodado.mjs`.
+
 - **El aviso de pago nunca se toma como verdad.** El simulador mandó uno diciendo
   `total_paid_amount: 100000` y `accredited` sobre una orden que no se había pagado; el
   sistema no se lo tragó porque vuelve a preguntarle a MercadoPago por la orden con
