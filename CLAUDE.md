@@ -274,6 +274,17 @@ lugar hay que preguntar si queda algo por entregar**, igual que hace
   `sales.expires_at` es la marca de que se cobró en línea: solo lo escribe `checkout-pago`.
   En modo **apartado** se enseña el del sistema, porque ahí no hay comisión que cubrir.
 
+- **El cargo tiene que decirle a la clienta quién se lo hizo.** Sin
+  `config.statement_descriptor` en la orden, en su estado de cuenta aparece un cobro que
+  no reconoce, y lo que hace entonces no es hablarle al negocio: le reclama al banco. Un
+  contracargo cuesta muchísimo más que la comisión de la venta. Son **13 caracteres** y
+  MercadoPago no avisa si te pasas: lo corta, y un nombre cortado a la mitad se reconoce
+  igual de mal que ninguno. Vive en `DESCRIPCION_EN_LA_TARJETA`, en `lib/mercadopago.js`.
+  **Ojo con dónde va:** el ejemplo de la documentación enseña `config` con ese campo solo,
+  pero nosotros ahí dentro ya mandamos `config.online` con las URLs de retorno —se
+  verificó contra la API real que los dos conviven—. Ver
+  `scripts/prueba-descriptor-tarjeta.mjs`.
+
 - **Lo pagado es `down_payment` MÁS los abonos, nunca las dos cosas por el mismo dinero.**
   Así lo leen `loQueDebe()`, el corte de caja y la ficha de la clienta. El webhook de
   MercadoPago escribía el pago en los dos lados: una venta de $450 aparecía con $900
