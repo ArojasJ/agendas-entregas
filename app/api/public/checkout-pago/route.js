@@ -1,5 +1,5 @@
 import { supabaseAdmin as supabase } from "@/lib/supabaseAdmin";
-import { crearOrden } from "@/lib/mercadopago";
+import { crearOrden, industriaDe, describirProducto } from "@/lib/mercadopago";
 import { VENTA_ESPERANDO_PAGO, MINUTOS_RESERVA_PAGO } from "@/lib/constants";
 import { precioWeb } from "@/lib/precioWeb";
 
@@ -41,7 +41,7 @@ export async function POST(req) {
       if (linea.variant_id) {
         const { data: v } = await supabase
           .from("product_variants")
-          .select("id, name, price, stock, products(name)")
+          .select("id, name, price, stock, image_url, products(name, description, category, image_url)")
           .eq("id", linea.variant_id)
           .single();
         if (!v || v.stock < cantidad) {
@@ -49,12 +49,24 @@ export async function POST(req) {
         }
         total += Number(v.price) * cantidad;
         totalWeb += precioWeb(v.price) * cantidad;
-        items.push({ title: `${v.products?.name || "Producto"} ${v.name || ""}`.trim(), unit_price: precioWeb(v.price), quantity: cantidad });
+        items.push({
+          title: `${v.products?.name || "Producto"} ${v.name || ""}`.trim(),
+          unit_price: precioWeb(v.price),
+          quantity: cantidad,
+          description: describirProducto({
+            descripcion: v.products?.description,
+            variante: v.name,
+            categoria: v.products?.category,
+            nombre: v.products?.name,
+          }),
+          category_id: industriaDe(v.products?.category),
+          picture_url: v.image_url || v.products?.image_url || undefined,
+        });
         paraVender.push({ product_id: linea.id, variant_id: v.id, quantity: cantidad, unit_price: v.price });
       } else {
         const { data: p } = await supabase
           .from("products")
-          .select("id, name, price, stock")
+          .select("id, name, price, stock, description, category, image_url")
           .eq("id", linea.id)
           .single();
         if (!p || p.stock < cantidad) {
@@ -62,7 +74,18 @@ export async function POST(req) {
         }
         total += Number(p.price) * cantidad;
         totalWeb += precioWeb(p.price) * cantidad;
-        items.push({ title: p.name, unit_price: precioWeb(p.price), quantity: cantidad });
+        items.push({
+          title: p.name,
+          unit_price: precioWeb(p.price),
+          quantity: cantidad,
+          description: describirProducto({
+            descripcion: p.description,
+            categoria: p.category,
+            nombre: p.name,
+          }),
+          category_id: industriaDe(p.category),
+          picture_url: p.image_url || undefined,
+        });
         paraVender.push({ product_id: p.id, variant_id: null, quantity: cantidad, unit_price: p.price });
       }
     }
@@ -143,6 +166,10 @@ export async function POST(req) {
       items,
       emailComprador: clientData.email || `${ig}@noreste.cliente`,
       totalEsperado: totalWeb,
+      // Nombre y teléfono de quien compra. Entre más sepa el antifraude de MercadoPago,
+      // menos pagos buenos rechaza, y un rechazo es una venta perdida de alguien que sí
+      // tenía dinero.
+      comprador: { nombre: clientData.name, telefono: clientData.phone },
     });
 
     return Response.json({ ventaId, ordenId, checkoutUrl, total: totalWeb, venceEn: vence });

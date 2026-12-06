@@ -282,8 +282,25 @@ lugar hay que preguntar si queda algo por entregar**, igual que hace
   igual de mal que ninguno. Vive en `DESCRIPCION_EN_LA_TARJETA`, en `lib/mercadopago.js`.
   **Ojo con dónde va:** el ejemplo de la documentación enseña `config` con ese campo solo,
   pero nosotros ahí dentro ya mandamos `config.online` con las URLs de retorno —se
-  verificó contra la API real que los dos conviven—. Ver
-  `scripts/prueba-descriptor-tarjeta.mjs`.
+  verificó contra la API real que los dos conviven—.
+
+- **Entre menos le cuentes a MercadoPago, más pagos buenos te rechaza.** Su antifraude
+  decide con lo que le mandas, y un pago rechazado es una venta perdida de una clienta que
+  SÍ tenía dinero, de la que nadie se entera nunca. Por eso la orden lleva quién compra
+  (`payer.first_name`, `payer.last_name`, `payer.phone`) y qué compra
+  (`items[].description`, `category_id`, `picture_url`). **Nada de esto está documentado:
+  se probó contra la API real.** Lo que contestó: esos seis se aceptan, y
+  **`additional_info` existe pero no admite NADA adentro** —se probaron `payer`,
+  `registration_date`, `ip_address`, `platform_id`, `marketplace`, `items` y `shipments`,
+  las siete devolvieron `additionalProperties not allowed`—, así que la fecha de registro
+  de la clienta no se puede mandar por esta API por más que el panel la pida.
+  **Un campo vacío no es "sin dato":** MercadoPago lo valida igual y un `picture_url: ""`
+  tumba la orden entera, o sea que nadie puede pagar; lo que no hay, no se manda.
+  La categoría **no la valida** —se le mandó "ropa" y la aceptó—, así que mandar las
+  nuestras tal cual sería ruido: `industriaDe()` las traduce a las suyas. Y como solo 44
+  de 429 productos traen descripción capturada, `describirProducto()` arma una con el
+  nombre, la variante y la categoría antes que mandar el campo vacío. Todo vive en
+  `lib/mercadopago.js`. Ver `scripts/prueba-orden-completa.mjs`.
 
 - **Lo pagado es `down_payment` MÁS los abonos, nunca las dos cosas por el mismo dinero.**
   Así lo leen `loQueDebe()`, el corte de caja y la ficha de la clienta. El webhook de
