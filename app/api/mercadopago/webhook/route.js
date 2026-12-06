@@ -23,6 +23,11 @@ export async function POST(req) {
     const cuerpo = await req.json().catch(() => ({}));
     const recursoId = dataId || cuerpo?.data?.id;
 
+    // TEMPORAL — 6 de diciembre. La plantilla de la firma nunca se pudo confirmar contra
+    // un aviso real porque MercadoPago no la publica literal. Esto anota qué llegó y cuál
+    // de las variantes conocidas cuadra, para dejar de adivinar. SE QUITA al terminar.
+    await anotarDiagnosticoDeFirma(req, dataId, cuerpo?.data?.id);
+
     if (!recursoId) return Response.json({ ok: true, nota: "sin id" });
 
     if (!firmaValida(req, recursoId)) {
@@ -81,6 +86,60 @@ export async function POST(req) {
 
 export async function GET() {
   return Response.json({ ok: true });
+}
+
+// TEMPORAL — diagnóstico de la plantilla de la firma. No guarda la clave secreta:
+// solo el principio de los resúmenes y cuál variante cuadró. SE QUITA al terminar.
+async function anotarDiagnosticoDeFirma(req, idDeLaUrl, idDelCuerpo) {
+  try {
+    const secreto = process.env.MERCADOPAGO_WEBHOOK_SECRET;
+    if (!secreto) return;
+
+    const firma = req.headers.get("x-signature") || "";
+    const requestId = req.headers.get("x-request-id") || "";
+    const partes = Object.fromEntries(
+      firma.split(",").map((p) => p.split("=").map((s) => s.trim()))
+    );
+    const { ts, v1 } = partes;
+
+    const candidatos = [];
+    for (const [origen, crudo] of [["url", idDeLaUrl], ["cuerpo", idDelCuerpo]]) {
+      if (!crudo) continue;
+      for (const [letra, id] of [["tal cual", String(crudo)], ["minúsculas", String(crudo).toLowerCase()]]) {
+        for (const [conReq, base] of [
+          ["con request-id", `id:${id};request-id:${requestId};ts:${ts};`],
+          ["sin request-id", `id:${id};ts:${ts};`],
+        ]) {
+          for (const [cierre, texto] of [["con ;", base], ["sin ;", base.slice(0, -1)]]) {
+            const calculado = crypto.createHmac("sha256", secreto).update(texto).digest("hex");
+            candidatos.push({
+              variante: `${origen} / ${letra} / ${conReq} / ${cierre}`,
+              cuadra: calculado === v1,
+              calculado: calculado.slice(0, 12),
+            });
+          }
+        }
+      }
+    }
+
+    const ganadora = candidatos.find((c) => c.cuadra)?.variante || null;
+    const registro = {
+      cuando: new Date().toISOString(),
+      traeFirma: Boolean(firma),
+      traeRequestId: Boolean(requestId),
+      ts: ts || null,
+      idDeLaUrl: idDeLaUrl || null,
+      idDelCuerpo: idDelCuerpo || null,
+      v1Recibido: v1 ? v1.slice(0, 12) : null,
+      ganadora,
+      candidatos,
+    };
+
+    await supabase.from("app_settings").delete().eq("key", "mp_diagnostico_firma");
+    await supabase.from("app_settings").insert([{ key: "mp_diagnostico_firma", value: JSON.stringify(registro) }]);
+  } catch (err) {
+    console.error("No se pudo anotar el diagnóstico de la firma:", err.message);
+  }
 }
 
 function firmaValida(req, recursoId) {
