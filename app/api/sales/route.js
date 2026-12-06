@@ -48,6 +48,10 @@ export async function GET(req) {
       sale_items (
         quantity,
         unit_price,
+        delivery_status,
+        paquete_booking_id,
+        ubicacion,
+        caja,
         products ( name, barcode )
       ),
       payments ( amount, pos_cut_id )

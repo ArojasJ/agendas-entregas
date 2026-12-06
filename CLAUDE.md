@@ -28,6 +28,19 @@ arreglaron por separado:
 1. **Clientes** — mostraba en su caja cosas que ya estaban en un paquete
 2. **Punto de venta** — lo mismo al sugerir dónde guardar
 3. **Chequeo** — pedía ubicar la bufanda de una clienta que ya estaba empacada
+4. **Pedidos Web** — "Falta decir dónde se guardan" pedía acomodar **64 pedidos** y solo
+   UNO tenía mercancía en la bodega; los otros 63 estaban entregados o dentro de un
+   paquete, algunos desde mayo. Esta se escondió distinto y vale la pena saber cómo: el
+   filtro de "ya entregado" **sí estaba escrito**, pero `/api/sales` nunca pedía
+   `delivery_status`, y `undefined !== "delivered"` es `true` para todo. Un filtro que no
+   filtra nada se ve igual que uno que funciona. **Si vas a filtrar por un campo,
+   asegúrate de que la consulta lo pida** — `faltaGuardarElProducto()` en
+   `lib/faltaGuardar.js` avisa a gritos cuando el renglón llega sin él, y
+   `scripts/prueba-pedidos-web-por-guardar.mjs` revisa que `/api/sales` lo siga pidiendo.
+   Vive en su propio archivo, sin tocar la base, porque lo usa una pantalla del navegador:
+   meterlo en `lib/ubicaciones.js` arrastraría la llave de servicio de Supabase al paquete
+   que descarga el cliente. **Una lista con 63 renglones de más no se limpia: se deja de
+   abrir**, y el día que caiga ahí un pedido de verdad se queda tirado.
 
 El filtro correcto, como quedó en `app/api/panel/chequeo/route.js`:
 

@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import ElegirUbicacion from "../ElegirUbicacion";
+import { faltaDecirDondeSeGuarda } from "@/lib/faltaGuardar";
 
 export default function AdminCatalogoPage() {
   const router = useRouter();
@@ -37,15 +38,15 @@ export default function AdminCatalogoPage() {
         );
         setOrders(pending);
 
-        // Pedidos web ya pagados, de una clienta, con mercancía pendiente y sin
-        // lugar. Solo los web: el cobro en línea es el único camino que no pasa por
-        // la pantalla que pregunta dónde se guarda. Lo viejo de otras vías se limpia
-        // aparte, no aquí, para no convertir esta pantalla en una lista de 340.
-        setSinUbicar((data.sales || []).filter((v) =>
-          v.client_id && !v.ubicacion &&
-          v.payment_method === "Pedido Web" &&
-          !["catalog_pending", "catalog_viewed", "pending_payment", "cancelled"].includes(v.status) &&
-          (v.sale_items || []).some((i) => i.delivery_status !== "delivered")
+        // Pedidos web ya pagados, de una clienta, con mercancía que SIGUE EN LA BODEGA.
+        // Solo los web: el cobro en línea es el único camino que no pasa por la pantalla
+        // que pregunta dónde se guarda. Lo viejo de otras vías se limpia aparte, no aquí,
+        // para no convertir esta pantalla en una lista de 340.
+        //
+        // La pregunta se le hace al producto, nunca a la venta: lo entregado ya se fue y
+        // lo que está en un paquete armado YA tiene lugar. Ver lib/faltaGuardar.js.
+        setSinUbicar((data.sales || []).filter(
+          (v) => v.payment_method === "Pedido Web" && faltaDecirDondeSeGuarda(v)
         ));
       }
     } catch (e) {
