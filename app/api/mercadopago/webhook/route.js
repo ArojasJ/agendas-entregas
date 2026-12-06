@@ -159,12 +159,27 @@ function firmaValida(req, recursoId) {
   const { ts, v1 } = partes;
   if (!ts || !v1) return false;
 
-  const manifiesto = `id:${recursoId};request-id:${requestId};ts:${ts};`;
-  const esperado = crypto.createHmac("sha256", secreto).update(manifiesto).digest("hex");
+  // MercadoPago pasa el id a MINÚSCULAS para firmar cuando trae letras, y su
+  // documentación no lo dice. Su propio simulador firma con el id tal cual, así que
+  // probar con el simulador decía que todo estaba bien: el 6 de diciembre un pago real
+  // de $15 se rechazó por firma inválida y la venta se quedó esperando pago mientras el
+  // dinero ya había salido. En producción eso es una clienta que paga y pierde su
+  // pedido a los 30 minutos.
+  //
+  // Se aceptan las dos formas porque las dos vienen de MercadoPago. No afloja el
+  // candado: siguen siendo dos resúmenes de 256 bits contra nuestra clave, y el que de
+  // verdad decide es el segundo —volver a preguntarle a MercadoPago por la orden—.
+  const comoLlega = String(recursoId);
+  const enMinusculas = comoLlega.toLowerCase();
+  const formas = enMinusculas === comoLlega ? [comoLlega] : [comoLlega, enMinusculas];
 
-  const a = Buffer.from(esperado);
-  const b = Buffer.from(v1);
-  return a.length === b.length && crypto.timingSafeEqual(a, b);
+  return formas.some((id) => {
+    const manifiesto = `id:${id};request-id:${requestId};ts:${ts};`;
+    const esperado = crypto.createHmac("sha256", secreto).update(manifiesto).digest("hex");
+    const a = Buffer.from(esperado);
+    const b = Buffer.from(v1);
+    return a.length === b.length && crypto.timingSafeEqual(a, b);
+  });
 }
 
 async function consultarOrden(id) {
