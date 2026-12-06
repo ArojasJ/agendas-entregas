@@ -235,6 +235,25 @@ lugar hay que preguntar si queda algo por entregar**, igual que hace
   ya no es de un solo día, **la tarjeta tiene que decir de qué día es** y su liga de
   preparar lleva SU fecha, no la de hoy. Ver `scripts/prueba-paqueteria-pendiente.mjs`.
 
+- **El simulador de MercadoPago firma distinto que un pago de verdad.** Para armar el
+  texto que firma, MercadoPago pasa el `data.id` a **minúsculas** cuando trae letras —los
+  de Checkout Pro son del estilo `ORDTST01M96DNW4…`—, y eso no lo dice en ninguna parte
+  de su documentación. **Su propio simulador de notificaciones lo firma TAL CUAL**, así
+  que probar con el simulador contestaba que todo estaba bien mientras un pago real se
+  rechazaba por firma inválida. Así se escondió desde el 19 de octubre. El 6 de diciembre
+  se vio con dinero de por medio: $15 cobrados, aviso recibido, firma rechazada y la
+  venta quedada en `pending_payment` —en producción eso es una clienta que paga y pierde
+  su pedido a los 30 minutos, con el inventario devuelto a la tienda—. Se aceptan **las
+  dos formas**, porque las dos las manda MercadoPago. **Una integración de cobro no se da
+  por buena con el simulador: se prueba con un pago real.** Ver
+  `scripts/prueba-firma-mercadopago.mjs`.
+
+- **El aviso de pago nunca se toma como verdad.** El simulador mandó uno diciendo
+  `total_paid_amount: 100000` y `accredited` sobre una orden que no se había pagado; el
+  sistema no se lo tragó porque vuelve a preguntarle a MercadoPago por la orden con
+  nuestro propio token, y solo esa respuesta decide. Por eso aceptar las dos formas de la
+  firma no afloja nada: el candado que de verdad detiene un pago falso es el segundo.
+
 - **No crees entregas de prueba con la fecha de hoy.** Le mueven la ruta al repartidor
   que está trabajando. Usa `scripts/fechaDePrueba.mjs`, que las manda 400 días adelante.
 
