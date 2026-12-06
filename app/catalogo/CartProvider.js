@@ -1,6 +1,7 @@
 "use client";
 import { createContext, useContext, useState, useEffect } from "react";
 import { CHECKOUT_APARTADO, CHECKOUT_TIENDA, parseCheckoutModo } from "@/lib/constants";
+import { precioAMostrar } from "@/lib/precioWeb";
 
 const CartContext = createContext(null);
 const CART_KEY = "noreste_cart_v2";
@@ -84,7 +85,13 @@ export function CartProvider({ children }) {
 
   const cartItems = Object.values(cart);
   const cartCount = cartItems.reduce((sum, i) => sum + i.quantity, 0);
-  const cartTotal = cartItems.reduce((sum, i) => sum + (i.price * i.quantity), 0);
+
+  // El renglón guarda los DOS precios y el total se saca al dibujar. Si se guardara ya
+  // sumado, un carrito armado antes de que cargara el ajuste del catálogo seguiría
+  // cobrando el precio del otro modo, y lo que enseña el carrito tiene que ser
+  // exactamente lo que cobra el servidor.
+  const precioDe = (i) => precioAMostrar(i, checkoutModo);
+  const cartTotal = cartItems.reduce((sum, i) => sum + precioDe(i) * i.quantity, 0);
 
   const handleCheckout = async (e) => {
     e.preventDefault();
@@ -195,7 +202,7 @@ export function CartProvider({ children }) {
                       )}
                       <div className="flex-1 min-w-0">
                         <p className="font-bold text-sm leading-tight text-slate-900 truncate">{item.name}</p>
-                        <p className="text-slate-400 text-xs mt-0.5">${item.price} c/u</p>
+                        <p className="text-slate-400 text-xs mt-0.5">${precioDe(item)} c/u</p>
                       </div>
                       <div className="flex items-center gap-2 bg-white rounded-xl border border-slate-200 p-1 shrink-0">
                         <button onClick={() => removeOne(item._cartKey)} className="w-7 h-7 rounded-lg bg-slate-100 flex items-center justify-center font-bold text-slate-600 hover:bg-slate-200 transition-colors">−</button>
@@ -209,10 +216,14 @@ export function CartProvider({ children }) {
                 {cartItems.length > 0 && (
                   <form onSubmit={handleCheckout} className="p-5 border-t border-slate-100 space-y-3 shrink-0">
                     <div className="flex justify-between items-center mb-1">
-                      <span className="font-bold text-slate-600">Total estimado</span>
+                      <span className="font-bold text-slate-600">{checkoutModo === CHECKOUT_TIENDA ? "Total a pagar" : "Total estimado"}</span>
                       <span className="font-black text-2xl text-slate-900">${cartTotal.toFixed(2)}</span>
                     </div>
-                    <p className="text-[11px] text-slate-400 -mt-1 mb-2">El precio final se confirma al coordinar la entrega.</p>
+                    <p className="text-[11px] text-slate-400 -mt-1 mb-2">
+                      {checkoutModo === CHECKOUT_TIENDA
+                        ? "Este es el total a pagar. No se agrega nada más en el siguiente paso."
+                        : "El precio final se confirma al coordinar la entrega."}
+                    </p>
 
                     {profile ? (
                       <div className="px-4 py-3 bg-emerald-50 border border-emerald-100 rounded-2xl text-sm text-emerald-700 font-semibold">

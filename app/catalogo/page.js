@@ -2,19 +2,23 @@
 import { useEffect, useState, useRef } from "react";
 import Link from "next/link";
 import { useCart } from "./CartProvider";
+import { precioAMostrar } from "@/lib/precioWeb";
 
-function getDisplayPrice(p) {
+// El precio se arma al DIBUJAR, no al cargar: el modo de cobro llega de otra consulta y
+// puede resolverse después. Calculándolo aquí nunca se queda pegado un precio viejo.
+function getDisplayPrice(p, modo) {
   if (p.product_variants && p.product_variants.length > 0) {
     const prices = p.product_variants
       .filter(v => v.stock > 0)
-      .map(v => Number(v.price))
+      .map(v => precioAMostrar(v, modo))
       .filter(x => x > 0);
     if (prices.length === 0) return null;
     const min = Math.min(...prices);
     const max = Math.max(...prices);
     return min === max ? `$${min}` : `$${min} – $${max}`;
   }
-  return p.price > 0 ? `$${p.price}` : null;
+  const precio = precioAMostrar(p, modo);
+  return precio > 0 ? `$${precio}` : null;
 }
 
 const GRADIENTS = [
@@ -37,7 +41,7 @@ const BANNER_BG = {
 };
 
 export default function CatalogoPage() {
-  const { cartCount, setShowCart } = useCart();
+  const { cartCount, setShowCart, checkoutModo } = useCart();
 
   const [settings,    setSettings]    = useState(null);
   const [categories,  setCategories]  = useState([]);
@@ -217,7 +221,7 @@ export default function CatalogoPage() {
                       }
                     </div>
                     <p className="font-bold text-sm text-slate-900 leading-tight px-1 line-clamp-2">{p.name}</p>
-                    {getDisplayPrice(p) && <p className="text-emerald-600 font-black text-base px-1 mt-1">{getDisplayPrice(p)}</p>}
+                    {getDisplayPrice(p, checkoutModo) && <p className="text-emerald-600 font-black text-base px-1 mt-1">{getDisplayPrice(p, checkoutModo)}</p>}
                   </Link>
                 ))}
               </div>
@@ -243,7 +247,7 @@ export default function CatalogoPage() {
                       }
                     </div>
                     <p className="font-bold text-sm text-slate-900 leading-tight px-1 line-clamp-2">{p.name}</p>
-                    {getDisplayPrice(p) && <p className="text-emerald-600 font-black text-base px-1 mt-1">{getDisplayPrice(p)}</p>}
+                    {getDisplayPrice(p, checkoutModo) && <p className="text-emerald-600 font-black text-base px-1 mt-1">{getDisplayPrice(p, checkoutModo)}</p>}
                   </Link>
                 ))}
               </div>

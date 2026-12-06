@@ -2,6 +2,7 @@
 import { useEffect, useState, useMemo, Suspense } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { leerCifra, leerPiezas, limpiarAlEscribir, cifraIlegible } from "@/lib/cifras";
+import { precioWeb } from "@/lib/precioWeb";
 
 export default function InventarioPage() {
   return (
@@ -568,6 +569,22 @@ function InventarioContent() {
                         <span className={totalStock <= 0 ? "text-red-400 font-bold" : "text-emerald-400 font-bold"}>
                           📦 Stock: {totalStock}
                         </span>
+                        {/* En el celular la columna de la derecha está oculta, así que el
+                            precio solo se veía abriendo el producto. Aquí sí cabe, y el
+                            de la web va junto porque son el mismo dato visto en dos
+                            canales: el de Instagram y el del catálogo. */}
+                        {!hasVars && Number(p.price) > 0 && (
+                          <span className="sm:hidden font-bold text-emerald-500 opacity-100">
+                            ${p.price}
+                            <span className="text-indigo-500 font-semibold"> · web ${precioWeb(p.price)}</span>
+                          </span>
+                        )}
+                        {hasVars && pvs.length > 0 && (
+                          <span className="sm:hidden font-bold text-emerald-500 opacity-100">
+                            ${Math.min(...pvs.map(v => v.price))}
+                            <span className="text-indigo-500 font-semibold"> · web ${precioWeb(Math.min(...pvs.map(v => v.price)))}</span>
+                          </span>
+                        )}
                         {hasVars && (
                           <span className="flex gap-1">
                             {pvs.slice(0, 4).map(v => (
@@ -593,6 +610,10 @@ function InventarioContent() {
                             {Math.min(...pvs.map(v => v.price)) !== Math.max(...pvs.map(v => v.price)) && `–$${Math.max(...pvs.map(v => v.price))}`}
                           </p>
                           <p className="text-[10px] opacity-50">Precio por variante</p>
+                          <p className="text-[10px] text-indigo-500 font-semibold">
+                            Web: ${precioWeb(Math.min(...pvs.map(v => v.price)))}
+                            {Math.min(...pvs.map(v => v.price)) !== Math.max(...pvs.map(v => v.price)) && `–$${precioWeb(Math.max(...pvs.map(v => v.price)))}`}
+                          </p>
                         </>
                       ) : (
                         <>
@@ -600,6 +621,9 @@ function InventarioContent() {
                           <p className={`text-[10px] ${!(Number(p.cost) || 0) ? "text-amber-700 font-bold" : "opacity-50"}`}>
                             {!(Number(p.cost) || 0) ? "Costo: sin capturar" : `Costo: $${p.cost}`}
                           </p>
+                          {Number(p.price) > 0 && (
+                            <p className="text-[10px] text-indigo-500 font-semibold">Web: ${precioWeb(p.price)}</p>
+                          )}
                         </>
                       )}
                     </div>
@@ -720,6 +744,12 @@ function InventarioContent() {
                       <input required type="text" inputMode="decimal" value={form.price} onChange={e => setForm({ ...form, price: limpiarAlEscribir(e.target.value) })}
                         className="w-full pl-7 pr-3 py-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-600 font-bold text-sm focus:outline-none focus:border-emerald-500 transition-all" placeholder="0.00" />
                     </div>
+                    {/* El del catálogo en línea. Se calcula solo: no hay nada que capturar. */}
+                    {precioWeb(leerCifra(form.price) ?? 0) > 0 && (
+                      <p className="text-[11px] text-indigo-500 font-semibold mt-1.5">
+                        En la web: ${precioWeb(leerCifra(form.price) ?? 0)}
+                      </p>
+                    )}
                   </div>
                   <div>
                     <label className="block text-xs font-semibold text-slate-500 mb-1.5 uppercase tracking-wider">Stock</label>
@@ -821,6 +851,9 @@ function InventarioContent() {
                                     style={{ color: "#059669" }}
                                     className="w-full pl-6 pr-2 py-2 rounded-lg bg-white border border-emerald-200 text-sm font-bold focus:outline-none focus:border-emerald-400" />
                                 </div>
+                                {precioWeb(leerCifra(v.price) ?? 0) > 0 && (
+                                  <p className="text-[10px] text-indigo-500 font-semibold mt-1">Web ${precioWeb(leerCifra(v.price) ?? 0)}</p>
+                                )}
                               </div>
                               <div>
                                 <p className="text-[10px] font-black text-slate-400 uppercase tracking-wider mb-1">Stock</p>

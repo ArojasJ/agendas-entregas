@@ -1,6 +1,7 @@
 import crypto from "crypto";
 import { supabaseAdmin as supabase } from "@/lib/supabaseAdmin";
 import { VENTA_ESPERANDO_PAGO } from "@/lib/constants";
+import { precioWeb } from "@/lib/precioWeb";
 import { acomodarPedidoWebPagado } from "@/lib/ubicaciones";
 
 export const dynamic = "force-dynamic";
@@ -56,11 +57,29 @@ export async function POST(req) {
       return Response.json({ ok: true, nota: "ya estaba pagada" });
     }
 
+    // Lo que se registra NO es lo que pagó la clienta.
+    //
+    // En el catálogo pagó el precio web —el del sistema con la comisión de MercadoPago
+    // ya adentro—, pero al banco llega el del sistema. Apuntar los $474 que cobró
+    // MercadoPago inventaría $24 de ingreso que nunca entraron a la cuenta y el estado
+    // de resultados mentiría en cada venta en línea. Se registra `venta.total`, que el
+    // checkout guardó al precio del sistema justo para esto. Ver lib/precioWeb.js.
+    const registrado = Number(venta.total || 0);
+
+    if (pagado + 1 < esperadoEnLinea(registrado)) {
+      // No detiene el pago —rechazar un cobro real por un centavo fue justo el error
+      // que costó la venta del 6 de diciembre—, pero queda anotado para revisarlo.
+      console.warn(
+        `Venta ${ventaId}: MercadoPago reporta $${pagado} y se esperaban ` +
+          `$${esperadoEnLinea(registrado)} por una venta de $${registrado}.`
+      );
+    }
+
     // Solo avanza quien gana el cambio de estado. Si el barrido de reservas vencidas
     // corre en este instante, uno de los dos pierde y no quedan estados mezclados.
     const { data: ganada } = await supabase
       .from("sales")
-      .update({ status: "paid", down_payment: pagado, payment_method: "Pedido Web" })
+      .update({ status: "paid", down_payment: registrado, payment_method: "Pedido Web" })
       .eq("id", ventaId)
       .in("status", [VENTA_ESPERANDO_PAGO, "cancelled"])
       .select("id");
@@ -69,7 +88,11 @@ export async function POST(req) {
       return Response.json({ ok: true, nota: "otro proceso la tomó" });
     }
 
-    await supabase.from("payments").insert([{ sale_id: ventaId, amount: pagado }]);
+    // NO se inserta además un renglón en `payments`. En todo el sistema lo pagado es
+    // `down_payment` MÁS los abonos (loQueDebe, el corte de caja, la ficha de la
+    // clienta): apuntarlo en los dos lados contaba el dinero doble —una venta de $450
+    // aparecía con $900 pagados y $450 a favor— e inflaba el corte. El punto de venta
+    // hace lo mismo que aquí: una venta pagada de contado solo escribe down_payment.
 
     // La clienta pagó sola, a la hora que fuera, y nadie en la tienda se enteró: aquí
     // mismo se le da caja o estante y queda el recado en la Bitácora de ir a guardarlo.
@@ -84,10 +107,10 @@ export async function POST(req) {
     }
 
     console.log(
-      `Pago confirmado: venta ${ventaId} por $${pagado}` +
+      `Pago confirmado: venta ${ventaId} — cobrados $${pagado}, registrados $${registrado}` +
         (acomodo ? ` · ${acomodo.tipo}${acomodo.caja ? " " + acomodo.caja : ""} (${acomodo.motivo})` : "")
     );
-    return Response.json({ ok: true, venta: ventaId, pagado, acomodo });
+    return Response.json({ ok: true, venta: ventaId, cobrado: pagado, registrado, acomodo });
   } catch (err) {
     console.error("Error en webhook de MercadoPago:", err);
     // 200 a propósito: si respondemos error, MercadoPago reintenta sin parar
@@ -137,6 +160,13 @@ function firmaValida(req, recursoId) {
     const b = Buffer.from(v1);
     return a.length === b.length && crypto.timingSafeEqual(a, b);
   });
+}
+
+// Lo que se le debió cobrar en línea a una venta registrada al precio del sistema.
+// Se calcula sobre el total y no producto por producto: aquí solo sirve para avisar si
+// algo no cuadra, y de todos modos la cuota fija se cobra una vez por operación.
+function esperadoEnLinea(totalDelSistema) {
+  return precioWeb(totalDelSistema);
 }
 
 async function consultarOrden(id) {

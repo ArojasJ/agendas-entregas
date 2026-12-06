@@ -3,11 +3,12 @@ import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import { useCart } from "../CartProvider";
+import { precioAMostrar } from "@/lib/precioWeb";
 
 export default function CategoryPage() {
   const { categoria } = useParams();
   const router = useRouter();
-  const { cartCount, setShowCart } = useCart();
+  const { cartCount, setShowCart, checkoutModo } = useCart();
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
   const categoryName = decodeURIComponent(categoria);
@@ -25,7 +26,7 @@ export default function CategoryPage() {
             return [{
               _cartKey: String(p.id),
               id: p.id, variant_id: null,
-              name: p.name, price: p.price, stock: p.stock,
+              name: p.name, price: p.price, precio_web: p.precio_web, stock: p.stock,
               image_url: p.image_url, images: p.images || [],
               description: p.description,
               href: `/catalogo/producto/${p.id}`,
@@ -37,7 +38,7 @@ export default function CategoryPage() {
               _cartKey: `${p.id}_${v.id}`,
               id: p.id, variant_id: v.id,
               name: p.name, variantName: v.name,
-              price: v.price, stock: v.stock,
+              price: v.price, precio_web: v.precio_web, stock: v.stock,
               image_url: imgs[0] || null,
               href: `/catalogo/producto/${p.id}?v=${v.id}`,
             };
@@ -121,7 +122,7 @@ export default function CategoryPage() {
                     <p className="text-xs text-slate-400 mt-0.5">{item.variantName}</p>
                   )}
                   <div className="flex items-center justify-between mt-1.5">
-                    <p className="font-black text-base text-emerald-600">${item.price}</p>
+                    <p className="font-black text-base text-emerald-600">${precioAMostrar(item, checkoutModo)}</p>
                   </div>
                 </div>
               </Link>

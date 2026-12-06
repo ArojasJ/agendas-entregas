@@ -1,4 +1,5 @@
 import { supabaseAdmin as supabase } from "@/lib/supabaseAdmin";
+import { precioWeb } from "@/lib/precioWeb";
 
 export async function GET() {
   try {
@@ -33,7 +34,19 @@ export async function GET() {
       return p.stock > 0;
     });
 
-    return Response.json({ products: available }, {
+    // Cada producto viaja con sus DOS precios: el del sistema (Instagram) y el de la
+    // web. El catálogo escoge cuál enseñar según el modo de cobro, y el checkout vuelve
+    // a calcularlo del lado del servidor: lo que manda el navegador nunca fija precios.
+    const conPrecioWeb = available.map((p) => ({
+      ...p,
+      precio_web: precioWeb(p.price),
+      product_variants: (p.product_variants || []).map((v) => ({
+        ...v,
+        precio_web: precioWeb(v.price),
+      })),
+    }));
+
+    return Response.json({ products: conPrecioWeb }, {
       headers: { "Cache-Control": "public, s-maxage=120, stale-while-revalidate=300" }
     });
   } catch (err) {

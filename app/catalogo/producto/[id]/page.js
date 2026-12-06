@@ -2,12 +2,13 @@
 import { useEffect, useState } from "react";
 import { useParams, useSearchParams, useRouter } from "next/navigation";
 import { useCart } from "../../CartProvider";
+import { precioAMostrar } from "@/lib/precioWeb";
 
 export default function ProductoPage() {
   const { id } = useParams();
   const searchParams = useSearchParams();
   const router = useRouter();
-  const { addToCart, cartCount, setShowCart } = useCart();
+  const { addToCart, cartCount, setShowCart, checkoutModo } = useCart();
 
   const [product, setProduct] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -71,7 +72,8 @@ export default function ProductoPage() {
     ? [...varImgs, ...prodImgs.filter(i => !varImgs.includes(i))]
     : prodImgs;
 
-  const displayPrice = selectedVariant ? selectedVariant.price : product.price;
+  const conPrecio = selectedVariant || product;
+  const displayPrice = precioAMostrar(conPrecio, checkoutModo);
   const displayStock = selectedVariant ? selectedVariant.stock : product.stock;
   const outOfStock = displayStock <= 0;
   const needsVariant = hasVariants && !selectedVariant;
@@ -83,7 +85,8 @@ export default function ProductoPage() {
       id: product.id,
       variant_id: selectedVariant?.id || null,
       name: selectedVariant ? `${product.name} — ${selectedVariant.name}` : product.name,
-      price: displayPrice,
+      price: Number(conPrecio.price) || 0,
+      precio_web: conPrecio.precio_web,
       stock: displayStock,
       image_url: allImages[0] || null,
     });

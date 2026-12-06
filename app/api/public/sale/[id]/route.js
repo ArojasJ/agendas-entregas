@@ -15,6 +15,7 @@ export async function GET(req, { params }) {
       payment_method,
       due_date,
       discount,
+      expires_at,
       clients ( name, instagram ),
       sale_items (
         id,

@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
+import { precioWeb } from "@/lib/precioWeb";
 
 function formatDate(iso) {
   if (!iso) return "—";
@@ -63,14 +64,33 @@ export default function CompraPage() {
     );
   }
 
+  // Esta pantalla la abre la CLIENTA, así que enseña lo que ELLA pagó, no lo que se
+  // registró. En un pedido pagado en línea son dos números distintos a propósito: ella
+  // pagó el precio del catálogo web y al negocio le llegó el del sistema, porque la
+  // diferencia se la quedó MercadoPago. Un recibo que dice $450 cuando su banco dice
+  // $474 es un reclamo seguro. Ver lib/precioWeb.js.
+  //
+  // `expires_at` es la marca de que se cobró en línea: solo lo escribe checkout-pago.
+  // Un pedido del catálogo que se cobró por transferencia no lo tiene, y ese sí se
+  // enseña al precio del sistema, que es justo lo que la clienta depositó.
+  const cobradoEnLinea = !!sale.expires_at;
+  const precioDe = (i) => (cobradoEnLinea ? precioWeb(i.unit_price) : Number(i.unit_price));
+  const totalMostrado = cobradoEnLinea
+    ? (sale.sale_items || []).reduce((acc, i) => acc + precioDe(i) * Number(i.quantity), 0)
+    : Number(sale.total || 0);
+
   const totalAbonos = (sale.payments || []).reduce((s, p) => s + Number(p.amount), 0);
   const isCatalog = sale.status === "catalog_pending" || sale.status === "catalog_viewed";
   const isCredit = sale.status === "credit";
   const isPaid = sale.status === "paid";
   const isCancelled = sale.status === "cancelled";
 
-  const totalPagado = isCatalog ? 0 : Number(sale.down_payment || 0) + totalAbonos;
-  const deuda = isPaid ? 0 : Math.max(0, Number(sale.total) - totalPagado);
+  const totalPagado = isCatalog
+    ? 0
+    : cobradoEnLinea && isPaid
+      ? totalMostrado
+      : Number(sale.down_payment || 0) + totalAbonos;
+  const deuda = isPaid ? 0 : Math.max(0, totalMostrado - totalPagado);
 
   const clientName = sale.clients?.name || "—";
   const clientIg = sale.clients?.instagram
@@ -179,12 +199,12 @@ export default function CompraPage() {
                       {item.products?.name || "Producto"}
                     </p>
                     <p className="text-xs text-slate-400 mt-0.5">
-                      {item.quantity} {item.quantity === 1 ? "unidad" : "unidades"} · ${Number(item.unit_price).toFixed(2)} c/u
+                      {item.quantity} {item.quantity === 1 ? "unidad" : "unidades"} · ${precioDe(item).toFixed(2)} c/u
                     </p>
                   </div>
                   <div className="text-right shrink-0">
                     <p className="font-black text-slate-900 text-sm">
-                      ${(Number(item.unit_price) * Number(item.quantity)).toFixed(2)}
+                      ${(precioDe(item) * Number(item.quantity)).toFixed(2)}
                     </p>
                     <span className={`text-[10px] font-bold px-2 py-0.5 rounded-md ${
                       isDelivered
@@ -208,7 +228,7 @@ export default function CompraPage() {
           <div className="px-4 py-3 space-y-2.5">
             <div className="flex justify-between text-sm">
               <span className="text-slate-500">Total de la compra</span>
-              <span className="font-black text-slate-900">${Number(sale.total).toFixed(2)}</span>
+              <span className="font-black text-slate-900">${totalMostrado.toFixed(2)}</span>
             </div>
             {Number(sale.discount || 0) > 0 && (
               <div className="flex justify-between text-sm">
@@ -216,13 +236,13 @@ export default function CompraPage() {
                 <span className="font-bold text-emerald-600">-${Number(sale.discount).toFixed(2)}</span>
               </div>
             )}
-            {!isCatalog && Number(sale.down_payment || 0) > 0 && (
+            {!isCatalog && !cobradoEnLinea && Number(sale.down_payment || 0) > 0 && (
               <div className="flex justify-between text-sm">
                 <span className="text-slate-500">Enganche</span>
                 <span className="font-bold text-emerald-600">${Number(sale.down_payment).toFixed(2)}</span>
               </div>
             )}
-            {(sale.payments || []).map((p, idx) => (
+            {!cobradoEnLinea && (sale.payments || []).map((p, idx) => (
               <div key={idx} className="flex justify-between text-sm">
                 <span className="text-slate-500">
                   Abono {idx + 1}

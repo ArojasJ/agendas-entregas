@@ -248,6 +248,35 @@ lugar hay que preguntar si queda algo por entregar**, igual que hace
   por buena con el simulador: se prueba con un pago real.** Ver
   `scripts/prueba-firma-mercadopago.mjs`.
 
+- **El catálogo en línea tiene SU precio, y la venta se registra con el otro.** El precio
+  del sistema es el de Instagram: ahí la clienta transfiere y llega completo. En la web
+  MercadoPago se queda 3.49% + $4 + IVA, así que el catálogo enseña el precio con la
+  comisión ya adentro —$390 sale en $412— para que al banco llegue el precio de lista.
+  Lo calcula `precioWeb()` en `lib/precioWeb.js` y **ahí está la tarifa: se cambia en un
+  solo lugar**. Nadie captura ese precio a mano ni se guarda en la base: se calcula.
+  **La venta se REGISTRA al precio del sistema**, no al que cobró MercadoPago: apuntar
+  los $412 inventaría $22 de ingreso que nunca entraron a la cuenta. Por eso
+  `checkout-pago` lleva dos totales y el webhook escribe `venta.total`, no lo que pagó
+  la clienta. Ver `scripts/prueba-precio-web.mjs`.
+
+  **Es precio por CANAL, no recargo por forma de pago.** En la web ese es EL precio y lo
+  paga igual quien use crédito, débito o transferencia. Cobrar de más en el checkout por
+  pagar con tarjeta **es ilegal en México** (PROFECO, art. 7 Bis de la LFPC, multas desde
+  $733). El día que alguien ofrezca "pásame transferencia y te lo dejo más barato" DENTRO
+  del checkout web, deja de ser precio de canal y se vuelve justo eso.
+
+  Y **lo que se enseña tiene que ser exactamente lo que se cobra**: `/compra/[id]` es la
+  pantalla de la clienta y ahí van los precios de la web —un recibo que dice $390 cuando
+  su banco dice $412 es un reclamo seguro—, mientras el panel enseña el del sistema.
+  `sales.expires_at` es la marca de que se cobró en línea: solo lo escribe `checkout-pago`.
+  En modo **apartado** se enseña el del sistema, porque ahí no hay comisión que cubrir.
+
+- **Lo pagado es `down_payment` MÁS los abonos, nunca las dos cosas por el mismo dinero.**
+  Así lo leen `loQueDebe()`, el corte de caja y la ficha de la clienta. El webhook de
+  MercadoPago escribía el pago en los dos lados: una venta de $450 aparecía con $900
+  pagados y $450 a favor, y el corte salía inflado. Una venta pagada de contado solo
+  escribe `down_payment`, igual que el punto de venta.
+
 - **Un pedido web pagado en línea no tiene a nadie enfrente.** Antes el pedido web era
   un recado: la clienta pedía, alguien le hablaba, cobraba y al cobrar le elegía caja o
   estante con la pantalla delante. Pagando en línea esa persona ya no existe —la venta

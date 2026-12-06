@@ -1,6 +1,7 @@
 import { supabaseAdmin as supabase } from "@/lib/supabaseAdmin";
 import { crearOrden } from "@/lib/mercadopago";
 import { VENTA_ESPERANDO_PAGO, MINUTOS_RESERVA_PAGO } from "@/lib/constants";
+import { precioWeb } from "@/lib/precioWeb";
 
 // Checkout de la tienda en línea: aparta el inventario, crea la venta esperando pago
 // y devuelve a dónde mandar a la clienta para cobrarle.
@@ -22,7 +23,15 @@ export async function POST(req) {
     }
 
     // 1. Precios y existencias desde la base
+    //
+    // Dos totales, y la diferencia NO es un error:
+    //   total    = precio del sistema, el de Instagram. Es lo que se registra como venta
+    //              porque es lo que de verdad va a llegar al banco.
+    //   totalWeb = lo que paga la clienta, con la comisión de MercadoPago ya adentro.
+    // Cobrar uno y registrar el otro es a propósito: contabilizar $474 cuando llegan
+    // $450 sería inventar $24 que nunca entraron a la cuenta. Ver lib/precioWeb.js.
     let total = 0;
+    let totalWeb = 0;
     const items = [];
     const paraVender = [];
 
@@ -39,7 +48,8 @@ export async function POST(req) {
           return Response.json({ message: "Una de las opciones ya no tiene existencias." }, { status: 409 });
         }
         total += Number(v.price) * cantidad;
-        items.push({ title: `${v.products?.name || "Producto"} ${v.name || ""}`.trim(), unit_price: v.price, quantity: cantidad });
+        totalWeb += precioWeb(v.price) * cantidad;
+        items.push({ title: `${v.products?.name || "Producto"} ${v.name || ""}`.trim(), unit_price: precioWeb(v.price), quantity: cantidad });
         paraVender.push({ product_id: linea.id, variant_id: v.id, quantity: cantidad, unit_price: v.price });
       } else {
         const { data: p } = await supabase
@@ -51,7 +61,8 @@ export async function POST(req) {
           return Response.json({ message: "Uno de los productos ya no tiene existencias." }, { status: 409 });
         }
         total += Number(p.price) * cantidad;
-        items.push({ title: p.name, unit_price: p.price, quantity: cantidad });
+        totalWeb += precioWeb(p.price) * cantidad;
+        items.push({ title: p.name, unit_price: precioWeb(p.price), quantity: cantidad });
         paraVender.push({ product_id: p.id, variant_id: null, quantity: cantidad, unit_price: p.price });
       }
     }
@@ -131,10 +142,10 @@ export async function POST(req) {
       ventaId,
       items,
       emailComprador: clientData.email || `${ig}@noreste.cliente`,
-      totalEsperado: total,
+      totalEsperado: totalWeb,
     });
 
-    return Response.json({ ventaId, ordenId, checkoutUrl, total, venceEn: vence });
+    return Response.json({ ventaId, ordenId, checkoutUrl, total: totalWeb, venceEn: vence });
   } catch (err) {
     console.error("Error en checkout de pago:", err);
     await revertir(ventaId, apartado);

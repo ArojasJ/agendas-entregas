@@ -1,4 +1,5 @@
 import { Client } from "pg";
+import { precioWeb } from "../lib/precioWeb.js";
 
 const BASE = process.env.BASE_URL || "http://localhost:3000";
 const c = new Client({ connectionString: process.env.DATABASE_URL, ssl: { rejectUnauthorized: false } });
@@ -51,8 +52,20 @@ try {
   if (minutos >= 28 && minutos <= 31) ok(`vence en ${minutos} minutos`);
   else fail(`vence en ${minutos} minutos, debía ser ~30`);
 
-  if (Number(venta.total) === 398) ok("el total lo calculó el servidor (2 × $199 = $398)");
+  if (Number(venta.total) === 398) ok("la venta se REGISTRA al precio del sistema (2 × $199 = $398)");
   else fail(`el total quedó en ${venta.total}`);
+
+  // Y a la clienta se le COBRA el precio de la web, que trae adentro la comisión. Son
+  // dos números distintos a propósito: registrar lo que cobra MercadoPago inventaría un
+  // ingreso que nunca llega al banco. Ver lib/precioWeb.js.
+  const esperadoWeb = 2 * precioWeb(199);
+  if (Number(r1.body.total) === esperadoWeb)
+    ok(`y se le COBRA el precio de la web (2 × $${precioWeb(199)} = $${esperadoWeb})`);
+  else fail(`se le iba a cobrar $${r1.body.total} y debía ser $${esperadoWeb}`);
+
+  if (esperadoWeb > Number(venta.total))
+    ok("lo que paga la clienta es mayor que lo que se registra: la diferencia es la comisión");
+  else fail("el precio de la web no es mayor que el del sistema: la comisión se la come el negocio");
 
   // 3. El precio del navegador no debe mandar
   const rTrampa = await fetch(`${BASE}/api/public/checkout-pago`, {
