@@ -315,6 +315,24 @@ lugar hay que preguntar si queda algo por entregar**, igual que hace
   nombre, la variante y la categoría antes que mandar el campo vacío. Todo vive en
   `lib/mercadopago.js`. Ver `scripts/prueba-orden-completa.mjs`.
 
+- **La clienta regresa del pago ANTES de que llegue el aviso que lo registra.** Con
+  `config.online.auto_return: "approved"` MercadoPago la manda de vuelta en el instante en
+  que aprueba el cobro, pero quien marca la venta pagada es su aviso al servidor, y eso
+  tarda —medido: **medio minuto**—. En ese hueco el recibo enseñaba "¡Pago recibido!" en
+  verde y debajo `Total pagado $0.00` con el total completo como **saldo pendiente**: a
+  alguien que acaba de pagar se le decía que seguía debiendo. Y el estado salía **en
+  crudo** —`pending_payment`, en la cara de la clienta—, porque el último `else` pintaba
+  `sale.status` tal cual. Ahora `/compra/[id]` vuelve a preguntar cada 2 segundos mientras
+  no entre el aviso, enseña "Confirmando tu pago…" en vez de números que mienten, y
+  **se rinde a los 20 segundos**: si para entonces no llegó, algo falló de verdad y ella
+  tiene que ver su estado real, no quedarse con "Confirmando…" para siempre ni mañana al
+  volver a abrir el mismo link. Antes casi no pasaba porque había que ver un link en letra
+  chica y darle clic; con el regreso automático el hueco es seguro.
+  **El regreso NUNCA decide si se pagó** —`?pago=ok` lo puede teclear cualquiera—: eso lo
+  sigue decidiendo el webhook, que le vuelve a preguntar a MercadoPago.
+  **Y es `"approved"`, no `"all"`:** pagando en OXXO el resultado es *pendiente*, y esa
+  pantalla es la que trae el código de barras para ir a pagar.
+
 - **Lo pagado es `down_payment` MÁS los abonos, nunca las dos cosas por el mismo dinero.**
   Así lo leen `loQueDebe()`, el corte de caja y la ficha de la clienta. El webhook de
   MercadoPago escribía el pago en los dos lados: una venta de $450 aparecía con $900

@@ -124,6 +124,18 @@ if (urls.success_url && urls.pending_url && urls.failure_url)
   ok("las tres URLs de retorno siguen en su lugar");
 else fail("se perdió alguna URL de retorno: la clienta paga y no regresa a la tienda");
 
+// Sin esto, MercadoPago deja a la clienta en su pantalla verde con un "Volver a Noreste"
+// en letra chica que casi nadie ve: cierra la pestaña creyendo que terminó y nunca llega
+// a su recibo, que es donde le decimos qué sigue.
+if (urls.auto_return === "approved") ok("y al aprobarse el pago regresa sola a la tienda");
+else fail(`auto_return salió como ${JSON.stringify(urls.auto_return)}`);
+
+// "approved" y NO "all", a propósito: pagando en OXXO el resultado es *pendiente*, y esa
+// pantalla es la que trae el código de barras para ir a pagar. Arrancársela la dejaría
+// sin la ficha.
+if (urls.auto_return !== "all") ok("pero no en los pendientes: quien paga en OXXO necesita su ficha");
+else fail("con 'all' se le arranca a la clienta la pantalla del código de barras de OXXO");
+
 if (enviado.external_reference === "venta-123") ok("y la orden sigue amarrada a su venta");
 else fail("se perdió external_reference: el webhook no va a saber qué venta se pagó");
 

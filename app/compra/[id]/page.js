@@ -24,6 +24,7 @@ export default function CompraPage() {
   const [loading, setLoading] = useState(true);
   const [notFound, setNotFound] = useState(false);
   const [resultadoPago, setResultadoPago] = useState(null);
+  const [reintentos, setReintentos] = useState(0);
 
   useEffect(() => {
     // Se lee de window y no con useSearchParams para no envolver la página en Suspense
@@ -45,6 +46,29 @@ export default function CompraPage() {
       .catch(() => setNotFound(true))
       .finally(() => setLoading(false));
   }, [id]);
+
+  // MercadoPago nos regresa en el instante en que aprueba el pago, pero quien marca la
+  // venta pagada es su aviso al servidor, y eso tarda: medido, medio minuto. En ese hueco
+  // la clienta veía "¡Pago recibido!" en verde y debajo el estado todavía sin pagar.
+  //
+  // Antes casi no pasaba porque había que ver un link en letra chica y darle clic. Con el
+  // regreso automático el hueco es seguro, así que se vuelve a preguntar hasta que entre
+  // el aviso. Se para a los 20 segundos: si para entonces no llegó, el recibo se enseña
+  // como esté en vez de dejarla girando para siempre.
+  useEffect(() => {
+    if (resultadoPago !== "ok" || !sale || sale.status === "paid" || reintentos >= 10) return;
+    const t = setTimeout(async () => {
+      try {
+        const r = await fetch(`/api/public/sale/${id}`);
+        if (r.ok) {
+          const data = await r.json();
+          if (data.sale) setSale(data.sale);
+        }
+      } catch {}
+      setReintentos((n) => n + 1);
+    }, 2000);
+    return () => clearTimeout(t);
+  }, [resultadoPago, sale, reintentos, id]);
 
   if (loading) {
     return (
@@ -97,15 +121,26 @@ export default function CompraPage() {
     ? `@${sale.clients.instagram.replace(/^@/, "")}`
     : null;
 
+  // Acabamos de volver del pago aprobado y el aviso de MercadoPago todavía no entra.
+  //
+  // Se acaba cuando se acaban los reintentos. Si pasados los 20 segundos el aviso no
+  // llegó, algo falló de verdad y la clienta tiene que ver su estado real: dejarla con
+  // "Confirmando…" para siempre —o peor, si vuelve mañana con el mismo link— le
+  // escondería que su pedido no quedó.
+  const confirmando = resultadoPago === "ok" && !isPaid && !isCancelled && reintentos < 10;
+
   const statusInfo = isCancelled
     ? { label: "Cancelado", color: "bg-red-100 text-red-700 border-red-200" }
     : isPaid
     ? { label: "✓ Pagado", color: "bg-emerald-100 text-emerald-700 border-emerald-200" }
+    : confirmando
+    ? { label: "Confirmando tu pago…", color: "bg-emerald-50 text-emerald-700 border-emerald-200" }
     : isCatalog
     ? { label: "Apartado — pendiente de confirmar", color: "bg-amber-100 text-amber-700 border-amber-200" }
     : isCredit
     ? { label: "Crédito — pago pendiente", color: "bg-sky-100 text-sky-700 border-sky-200" }
-    : { label: sale.status, color: "bg-slate-100 text-slate-600 border-slate-200" };
+    // Nunca el estado en crudo: a la clienta le salía "pending_payment" en la cara.
+    : { label: "Pendiente", color: "bg-slate-100 text-slate-600 border-slate-200" };
 
   return (
     <div
@@ -255,9 +290,15 @@ export default function CompraPage() {
             ))}
             <div className="border-t border-slate-100 pt-2.5 flex justify-between">
               <span className="text-sm font-bold text-slate-700">Total pagado</span>
-              <span className="font-black text-emerald-600">${totalPagado.toFixed(2)}</span>
+              {/* Mientras entra el aviso de MercadoPago no hay número honesto que poner:
+                  el cobro ya se aprobó pero el sistema todavía no lo registra. Poner $0
+                  —y debajo el total como saldo pendiente— le diría a una clienta que acaba
+                  de pagar que sigue debiendo. */}
+              <span className="font-black text-emerald-600">
+                {confirmando ? "Confirmando…" : `$${totalPagado.toFixed(2)}`}
+              </span>
             </div>
-            {deuda > 0 && (
+            {deuda > 0 && !confirmando && (
               <div className="bg-amber-50 border border-amber-200 rounded-xl px-3 py-2.5 flex justify-between items-center">
                 <span className="text-sm font-black text-amber-700">Saldo pendiente</span>
                 <span className="font-black text-xl text-amber-700">${deuda.toFixed(2)}</span>
