@@ -116,6 +116,10 @@ export default function CompraPage() {
       : Number(sale.down_payment || 0) + totalAbonos;
   const deuda = isPaid ? 0 : Math.max(0, totalMostrado - totalPagado);
 
+  // Lo ya entregado no se agenda otra vez. Y una compra entregada completa no tiene por
+  // qué seguir enseñándole a la clienta un botón para agendar lo que ya recibió.
+  const faltaPorEntregar = (sale.sale_items || []).some((i) => i.delivery_status !== "delivered");
+
   const clientName = sale.clients?.name || "—";
   const clientIg = sale.clients?.instagram
     ? `@${sale.clients.instagram.replace(/^@/, "")}`
@@ -318,6 +322,64 @@ export default function CompraPage() {
           </div>
         )}
 
+
+        {/* Cómo recibe su compra.
+            Quien paga en línea no habló con nadie: nadie le dijo por teléfono cómo le va a
+            llegar su producto. Si no se le dice AQUÍ que tiene que agendar, se queda
+            esperando un paquete que no va a salir, porque del otro lado nadie sabe a dónde
+            mandarlo. Por eso el paso que falta se dice con todas sus letras.
+            Las formas de entrega NO se enumeran aquí: la bodega se abre y se cierra según
+            el día, y una lista aquí se queda vieja y le promete a la clienta algo que al
+            llegar a /agendar no existe. Que las enseñe la pantalla que sí las sabe. */}
+        {faltaPorEntregar && (isPaid || confirmando) && !isCancelled && (
+          <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden mb-4">
+            <div className="px-4 py-3 border-b border-slate-100">
+              <p className="text-xs font-black text-slate-400 uppercase tracking-widest">¿Y ahora cómo lo recibo?</p>
+            </div>
+            <div className="px-4 py-4">
+              <div className="space-y-3 mb-4">
+                <div className="flex gap-3">
+                  <span className="shrink-0 w-6 h-6 rounded-full bg-emerald-100 text-emerald-700 text-xs font-black flex items-center justify-center">1</span>
+                  <p className="text-sm text-slate-600 leading-relaxed">
+                    <span className="font-black text-slate-900">Ya está guardado a tu nombre.</span>{" "}
+                    Lo apartamos en cuanto se confirmó tu pago.
+                  </p>
+                </div>
+                <div className="flex gap-3">
+                  <span className="shrink-0 w-6 h-6 rounded-full bg-emerald-100 text-emerald-700 text-xs font-black flex items-center justify-center">2</span>
+                  <p className="text-sm text-slate-600 leading-relaxed">
+                    <span className="font-black text-slate-900">Agenda tu entrega.</span>{" "}
+                    Ahí eliges el día y la forma de recibirlo.
+                  </p>
+                </div>
+                <div className="flex gap-3">
+                  <span className="shrink-0 w-6 h-6 rounded-full bg-emerald-100 text-emerald-700 text-xs font-black flex items-center justify-center">3</span>
+                  <p className="text-sm text-slate-600 leading-relaxed">
+                    <span className="font-black text-slate-900">Listo.</span>{" "}
+                    En cuanto agendes te confirmamos ahí mismo.
+                  </p>
+                </div>
+              </div>
+
+              <div className="bg-amber-50 border border-amber-200 rounded-xl px-3 py-2.5 mb-4">
+                <p className="text-xs text-amber-800 leading-relaxed">
+                  <span className="font-black">Tu compra no sale sola:</span> hasta que agendes,
+                  tu producto se queda guardado esperándote.
+                </p>
+              </div>
+
+              <a
+                href={`/agendar?compra=${sale.id}`}
+                className="block w-full text-center bg-slate-900 text-white font-black text-sm py-4 rounded-2xl shadow-lg active:scale-[0.98] transition-transform"
+              >
+                📅 Agendar mi entrega
+              </a>
+              <p className="text-center text-xs text-slate-400 mt-2.5">
+                Tus datos ya van llenos. Solo eliges el día y, si es a domicilio, tu dirección.
+              </p>
+            </div>
+          </div>
+        )}
 
         {/* Footer */}
         <p className="text-center text-xs text-slate-400 pb-6">

@@ -132,6 +132,9 @@ export default function AgendarPage() {
   const [error, setError] = useState("");
 
   // campos cliente
+  // La compra desde cuyo recibo llegó, si llegó de ahí. Sirve para dos cosas: llenarle
+  // sus datos y enseñarle QUÉ está agendando, para que no dude si es lo que compró.
+  const [compra, setCompra] = useState(null);
   const [insta, setInsta] = useState("");
   const [fullName, setFullName] = useState("");
   const [phone, setPhone] = useState("");
@@ -183,6 +186,32 @@ export default function AgendarPage() {
 
   // traer conteo de domicilios por fecha (público) y días bloqueados
   useEffect(() => {
+    // Viene del recibo de una compra pagada en línea: `/agendar?compra=<venta>`.
+    //
+    // Esa clienta NO tiene sesión —acaba de comprar sin registrarse— así que el
+    // autollenado de abajo, que depende de estar logueada, no le toca. Y es justo a la
+    // que más le urge: ya nos dio su nombre, su teléfono y su Instagram en el checkout,
+    // y volver a pedírselos es donde la gente abandona.
+    const compraId = new URLSearchParams(window.location.search).get("compra");
+
+    const fetchCompra = async () => {
+      if (!compraId) return;
+      try {
+        const res = await fetch(`/api/public/sale/${compraId}`);
+        if (!res.ok) return;
+        const { sale } = await res.json();
+        if (!sale?.clients) return;
+        setInsta(sale.clients.instagram || "");
+        setFullName(sale.clients.name || "");
+        setPhone(String(sale.clients.phone || "").replace(/\D/g, ""));
+        setCompra(sale);
+      } catch (err) {
+        // Que no se llenen solos no es motivo para dejarla sin agendar: los teclea.
+        console.warn("No se pudo leer la compra para autollenar", err);
+      }
+    };
+    fetchCompra();
+
     const fetchData = async () => {
       try {
         const res = await fetch("/api/public/booking-counts");
@@ -229,9 +258,14 @@ export default function AgendarPage() {
           const data = await res.json();
           if (data.client) {
             setClientProfile(data.client);
-            setInsta(data.client.instagram || "");
-            setFullName(data.client.name || "");
-            setPhone(data.client.phone || "");
+            // Si llegó desde el recibo de una compra, esos datos mandan: son los que
+            // acaba de teclear al comprar. Los dos van por separado y el perfil suele
+            // contestar después, así que sin este candado le pisaría lo recién puesto.
+            if (!compraId) {
+              setInsta(data.client.instagram || "");
+              setFullName(data.client.name || "");
+              setPhone(data.client.phone || "");
+            }
             setClientSales(data.sales || []);
             setClientBookings(data.bookings || []);
           }
@@ -242,6 +276,25 @@ export default function AgendarPage() {
     };
     fetchProfile();
   }, []);
+
+  // Qué lleva la entrega. Si la clienta eligió productos de su cuenta, esos. Si llegó del
+  // recibo de una compra pagada en línea, los de esa compra.
+  //
+  // Sin lo segundo la entrega se agendaba EN BLANCO: la clienta no tiene sesión, así que
+  // no hay de dónde escoger, y quien la prepara se quedaba con una dirección y un día
+  // pero sin saber qué meterle. Justo la clienta de la que menos se sabe —nunca habló con
+  // nadie— era de la que menos información quedaba.
+  const textoDeProductos = () => {
+    if (selectedItems.length > 0) {
+      return selectedItems.map((i) => `${i.quantity}x ${i.product_name}`).join(", ");
+    }
+    if (compra) {
+      return (compra.sale_items || [])
+        .map((i) => `${i.quantity}x ${i.products?.name || "producto"}`)
+        .join(", ");
+    }
+    return "";
+  };
 
   const isBlocked = (dateStr, type) => {
     return blockedDays.some((bd) => bd.date === dateStr && bd.type === type);
@@ -366,9 +419,7 @@ export default function AgendarPage() {
     try {
       enviandoRef.current = true;
       setIsSubmitting(true);
-      const productsString = selectedItems.length > 0
-        ? selectedItems.map((i) => `${i.quantity}x ${i.product_name}`).join(", ")
-        : "";
+      const productsString = textoDeProductos();
 
       const res = await fetch("/api/bookings", {
         method: "POST",
@@ -456,10 +507,7 @@ export default function AgendarPage() {
       const isExtraDay = !!extraInfo?.isExtra;
       const dayToSend = isExtraDay ? null : (day || null);
 
-      let productsString = "";
-      if (selectedItems.length > 0) {
-        productsString = selectedItems.map(i => `${i.quantity}x ${i.product_name}`).join(", ");
-      }
+      const productsString = textoDeProductos();
 
       const res = await fetch("/api/bookings", {
         method: "POST",
@@ -576,10 +624,7 @@ export default function AgendarPage() {
       enviandoRef.current = true;
       setIsSubmitting(true);
       
-      let productsString = "";
-      if (selectedItems.length > 0) {
-        productsString = selectedItems.map(i => `${i.quantity}x ${i.product_name}`).join(", ");
-      }
+      const productsString = textoDeProductos();
 
       const deliveryFee = envio;
 
@@ -787,6 +832,25 @@ export default function AgendarPage() {
             </a>
           )}
         </div>
+
+        {/* Llegó desde el recibo de su compra. Enseñarle QUÉ está agendando le quita la
+            duda de si esta pantalla tiene algo que ver con lo que acaba de pagar: por
+            fuera es la misma de siempre, y sus productos no salen por ningún lado. */}
+        {compra && (
+          <div className="bg-emerald-50 border border-emerald-200 rounded-2xl px-4 py-3.5 mb-6">
+            <p className="text-xs font-black text-emerald-700 uppercase tracking-widest mb-1.5">
+              Estás agendando tu compra
+            </p>
+            <p className="text-sm text-emerald-900 font-bold leading-relaxed">
+              {(compra.sale_items || [])
+                .map((i) => `${i.quantity}x ${i.products?.name || "producto"}`)
+                .join(" · ")}
+            </p>
+            <p className="text-xs text-emerald-700 mt-1.5">
+              Tus datos ya están llenos. Elige el día y cómo quieres recibirlo.
+            </p>
+          </div>
+        )}
 
         {/* SELECTOR DE MODO PREMIUM */}
         <div className={`grid grid-cols-1 gap-3 mb-8 ${floreriaActiva ? "sm:grid-cols-4" : "sm:grid-cols-3"}`}>

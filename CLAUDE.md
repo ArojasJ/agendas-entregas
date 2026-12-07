@@ -333,6 +333,29 @@ lugar hay que preguntar si queda algo por entregar**, igual que hace
   **Y es `"approved"`, no `"all"`:** pagando en OXXO el resultado es *pendiente*, y esa
   pantalla es la que trae el código de barras para ir a pagar.
 
+- **Lo de adentro de un `.select(\`…\`)` de Supabase NO es código: es texto que viaja a la
+  base.** Un comentario `//` ahí dentro se manda tal cual, PostgREST no lo entiende y la
+  consulta entera deja de parsear. Pasó en `app/api/public/sale/[id]`: cuatro renglones de
+  explicación junto a `clients ( name, instagram, phone )` dejaron el recibo contestando
+  **404 a una clienta que acababa de pagar**. Y no lo caza nada: el archivo es JavaScript
+  válido, `next build` compila feliz, y el error solo aparece cuando alguien abre la
+  pantalla. Lo cachó `scripts/prueba-agendar-desde-el-recibo.mjs`, que le pega a la API de
+  verdad. **La explicación va ARRIBA de la llamada, nunca adentro del texto.**
+
+- **Quien paga en línea no sabe que falta agendar.** Nadie le habló por teléfono para
+  decirle cómo le va a llegar su producto: pagó, cerró y se quedó esperando un paquete que
+  no va a salir, porque del otro lado no hay a dónde mandarlo. Por eso `/compra/[id]` le
+  dice el paso que falta con todas sus letras y la manda a `/agendar?compra=<venta>`, que
+  le llena nombre, teléfono e Instagram con lo que ella misma tecleó al comprar —volver a
+  pedirle los tres datos que acaba de dar es justo donde se abandona—. **El autollenado de
+  `/agendar` que ya existía NO le sirve: depende de tener sesión, y ella no se registró.**
+  Si llegó con `?compra=`, esos datos le ganan al perfil, que contesta después y se los
+  pisaría. Y la entrega se agenda **diciendo qué lleva**: sin sesión no hay productos de
+  dónde escoger, así que antes se guardaba en blanco y quien la preparaba se quedaba con
+  un día y una dirección pero sin saber qué meterle — lo arma `textoDeProductos()`.
+  **Las formas de entrega no se enumeran en el recibo:** la bodega se abre y se cierra, y
+  una lista ahí se queda vieja prometiendo algo que al llegar a `/agendar` no existe.
+
 - **Lo pagado es `down_payment` MÁS los abonos, nunca las dos cosas por el mismo dinero.**
   Así lo leen `loQueDebe()`, el corte de caja y la ficha de la clienta. El webhook de
   MercadoPago escribía el pago en los dos lados: una venta de $450 aparecía con $900
