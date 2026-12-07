@@ -93,7 +93,7 @@ try {
     if (texto.includes(`aún restan $${comoSale}`)) ok(`${plazo.etiqueta} — ${quien}: trae su cantidad, $${comoSale}`);
     else fail(`${plazo.etiqueta} — ${quien}: no trae "aún restan $${comoSale}"`);
 
-    if (texto.includes("4152 3144 4996 4900") && texto.includes("4189 1431 3101 3958")) ok(`${plazo.etiqueta} — ${quien}: trae las dos cuentas`);
+    if (texto.includes("4152 3144 4996 4900") && texto.includes("4189 1434 3491 3961")) ok(`${plazo.etiqueta} — ${quien}: trae las dos cuentas`);
     else fail(`${plazo.etiqueta} — ${quien}: le faltan las cuentas`);
 
     if (!yaProbeLosBotones) {
