@@ -216,6 +216,7 @@ export default function PanelLayout({ children }) {
     { name: "Est. Resultados", href: "/panel/estado-resultados",icon: "📑", roles: ["admin"] },
     { name: "Entregas",        href: "/panel/entregas",         icon: "🚚", roles: ["admin", "worker", "driver"] },
     { name: "Inventario",      href: "/panel/inventario",       icon: "📦", roles: ["admin", "worker"] },
+    { name: "Registro compras",href: "/panel/registro-compras", icon: "🧾", roles: ["admin", "worker"] },
     { name: "Clientes",        href: "/panel/clientes",         icon: "👥", roles: ["admin", "worker"] },
     { name: "Historial",       href: "/panel/historial",        icon: "📋", roles: ["admin"] },
     { name: "Registros",       href: "/panel/registros",        icon: "🆕", roles: ["admin", "worker"] },

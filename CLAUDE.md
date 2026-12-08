@@ -435,6 +435,40 @@ lugar hay que preguntar si queda algo por entregar**, igual que hace
   que la migración congeló el de hoy: el error que ya traen se queda, pero deja de crecer.
   Ver `migrations/2026-12-07-el-costo-se-congela.sql` y `scripts/prueba-costo-congelado.mjs`.
 
+- **La vuelta de compra se abre una vez y la captura no sale de su pantalla.** Antes
+  regresaban de Estados Unidos y capturaban producto por producto en Inventario —buscar,
+  abrir el modal, cambiar costo, cambiar stock, guardar, cerrar, repetir— sacando el costo
+  con una calculadora aparte: etiqueta en dólares × 1.08 de tax × lo que costó el dólar.
+  Al terminar no quedaba NADA contra qué comparar los tickets, así que un faltante en el
+  camino no se enteraba nadie. Ahora el dólar se pregunta **una sola vez al abrir** y ya no
+  se mueve: cambiarlo a media captura dejaría la mitad de los renglones con otro número.
+  La cuenta vive en `lib/registroCompras.js` —la hacen el navegador y el servidor, y dos
+  copias de una fórmula de dinero acaban dando números distintos— y **se enseña en pantalla
+  mientras se teclea**, porque un "Guardado" encima de un cero no se nota nunca. El costo en
+  pesos se **congela en el renglón**: el mes que entra el dólar vale otra cosa y esa vuelta
+  tiene que seguir diciendo lo que dijo. Ver `migrations/2026-12-07-registro-de-compras.sql`.
+
+- **Capturan tres personas en tres computadoras, así que el stock se SUMA en la base.**
+  Leer el stock aquí y escribirlo después pierde capturas sin avisar: los tres leen 5, uno
+  guarda 8, otro guarda 7, y las piezas del primero se borran sin dejar rastro. Lo hace
+  `registrar_compra_item()` de un solo golpe —renglón, costo, precio y `stock = stock + n`—,
+  y además **la base solo deja UNA vuelta abierta a la vez**: si cada quien abre la suya,
+  los totales se parten en tres y el coteje contra los tickets deja de servir. Si alguien
+  intenta abrir una segunda, se le mete a la que ya está. Misma familia que las dos clientas
+  que piden la misma caja.
+
+- **El coteje contra los tickets manda en DÓLARES, no en pesos.** El ticket americano ya
+  trae el tax adentro y la etiqueta no, así que se compara `usd × 1.08` contra el total
+  impreso. En pesos no sirve: un tipo de cambio mal tecleado —un número que se captura una
+  sola vez y afecta toda la vuelta— se ve **exactamente igual que un robo**. En dólares la
+  diferencia es mercancía. Se enseñan los dos, pero el que decide es el de dólares. Y
+  **una diferencia no es un faltante**: puede ser mercancía sin registrar, cosas que no son
+  inventario o un dedazo, por eso al cerrar se clasifica. Si todo lo que falta se llama
+  "robo", el número deja de significar algo y se acaba ignorando. De los tickets solo se
+  captura el TOTAL de cada uno: los productos vienen revueltos en las cajas y emparejarlos
+  con su ticket tardaría más que la captura entera. Ver `scripts/prueba-registro-de-compras.mjs`
+  y `scripts/e2e-registro-de-compras.mjs`.
+
 - **El punto del repartidor tiene que ganarle a todo lo demás.** Era una flecha de
   tamaño 6 contra paradas de tamaño 14, y como él siempre está parado JUNTO a la entrega
   que va a hacer, quedaba debajo del pin rojo: el dueño lo reportó como "en ningún lugar
