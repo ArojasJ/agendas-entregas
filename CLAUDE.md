@@ -455,7 +455,11 @@ lugar hay que preguntar si queda algo por entregar**, igual que hace
   y además **la base solo deja UNA vuelta abierta a la vez**: si cada quien abre la suya,
   los totales se parten en tres y el coteje contra los tickets deja de servir. Si alguien
   intenta abrir una segunda, se le mete a la que ya está. Misma familia que las dos clientas
-  que piden la misma caja.
+  que piden la misma caja. **Y la pantalla se refresca sola cada 10 segundos**, porque sin
+  eso cada una solo se enteraba de lo que capturaba ELLA: el total de Gaby ignoraba lo de
+  Dennis, y ese total es lo único que se compara contra los tickets. De paso resuelve que a
+  quien ya tenía la pantalla abierta antes de iniciarse la vuelta se le convierta el botón
+  solo, sin recargar. Ver `scripts/prueba-captura-en-varias-compus.mjs`.
 
 - **El coteje contra los tickets manda en DÓLARES, no en pesos.** El ticket americano ya
   trae el tax adentro y la etiqueta no, así que se compara `usd × 1.08` contra el total

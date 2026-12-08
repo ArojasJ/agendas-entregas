@@ -59,6 +59,27 @@ export default function RegistroDeComprasPage() {
     }
   };
 
+  // Capturan tres personas en tres computadoras. Hasta aquí cada pantalla solo se
+  // enteraba de lo que capturaba ELLA: los totales de arriba se quedaban viejos en cuanto
+  // alguien más guardaba algo, y un total que no cuenta a los otros dos no sirve para
+  // cuadrar nada —que es para lo único que existe esta pantalla—.
+  //
+  // También resuelve lo de quien ya tenía la pantalla abierta antes de que se iniciara la
+  // vuelta: su botón de "Iniciar registro" se convierte solo en la captura, sin recargar.
+  useEffect(() => {
+    const refrescar = () => {
+      if (document.visibilityState === "visible") cargar();
+    };
+    const cada = setInterval(refrescar, 10000);
+    // Al volver a la pestaña no se esperan los 10 segundos: lo primero que hace quien
+    // regresa es mirar el total.
+    document.addEventListener("visibilitychange", refrescar);
+    return () => {
+      clearInterval(cada);
+      document.removeEventListener("visibilitychange", refrescar);
+    };
+  }, []);
+
   if (cargando) {
     return <div className="p-8 text-center text-slate-400">Cargando…</div>;
   }
@@ -204,6 +225,11 @@ function Capturando({ vuelta, setVuelta, esAdmin, onCerrar, avisar }) {
             <p className="text-xs text-slate-400 mt-1">
               Dólar a {Number(vuelta.tipo_cambio).toFixed(2)} · tax {Math.round(Number(vuelta.tax) * 100)}%
               {vuelta.abierta_por ? ` · la abrió ${vuelta.abierta_por}` : ""}
+            </p>
+            {/* Que se vea que el total NO es solo lo tuyo: si alguien cree que está
+                contando aparte, va a volver a capturar lo que otro ya capturó. */}
+            <p className="text-xs text-emerald-400/80 mt-1.5 font-semibold">
+              Cuenta lo que capturan todos · se actualiza solo
             </p>
           </div>
           {esAdmin && (
