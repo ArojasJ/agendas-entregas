@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState, useMemo } from "react";
 import { LineChart, Line, BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from "recharts";
+import { costoDeLaVenta } from "@/lib/costos";
 
 function localDateStr(date) {
   const y = date.getFullYear();
@@ -90,9 +91,10 @@ export default function DashboardPage() {
       const targetKey = localDateStr(d);
       const daySales = sales.filter(s => saleLocalDate(s) === targetKey && s.status !== "cancelled");
       const ventasTotales = daySales.reduce((sum, s) => sum + Number(s.total || 0), 0);
-      const costo = daySales.reduce((sum, s) =>
-        sum + (s.sale_items || []).reduce((si, item) =>
-          si + Number(item.products?.cost || 0) * Number(item.quantity), 0), 0);
+      // El costo es el que tenía el producto EL DÍA que se vendió, congelado en el
+      // renglón. Preguntárselo al producto ahora le mueve la ganancia a las ventas
+      // viejas cada vez que cambia un costo —y con variantes lo contaba en cero—.
+      const costo = daySales.reduce((sum, s) => sum + costoDeLaVenta(s.sale_items), 0);
       rows.push({
         fecha: d.toLocaleDateString("es-MX", { day: "numeric", month: "short", year: "numeric" }),
         ventas: daySales.length,

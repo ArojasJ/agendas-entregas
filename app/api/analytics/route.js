@@ -20,7 +20,7 @@ export async function GET(req) {
         .select(`
           *,
           clients ( id, name, instagram ),
-          sale_items ( quantity, unit_price, products ( id, name, cost ) ),
+          sale_items ( quantity, unit_price, costo_unitario, products ( id, name, cost ) ),
           payments ( amount, created_at )
         `)
         .order("created_at", { ascending: true })

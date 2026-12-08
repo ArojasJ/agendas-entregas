@@ -413,6 +413,28 @@ lugar hay que preguntar si queda algo por entregar**, igual que hace
   filtraba `type === "domicilio"` a secas, así que las paradas de paquetería nunca
   salían. **Si arreglas un mapa, arregla los dos.**
 
+- **El costo de una venta es el que tenía el producto EL DÍA que se vendió.** `sale_items`
+  guardaba a cuánto se vendió pero no a cuánto costó, así que el Dashboard le preguntaba
+  el costo al producto al abrir el reporte. Dos daños, los dos invisibles. El primero:
+  cambiar un costo le mueve la ganancia a las ventas viejas —una bolsa comprada en julio
+  a $200 y vendida en $600 dejó $400; si en diciembre se vuelve a comprar y el dólar la
+  subió a $260, el reporte de JULIO pasa a decir $340—. Pasaba de uno en uno al corregir
+  un costo a mano; el **Registro de compras cambia 200 a 300 costos en una tarde, cada
+  mes**. El segundo: los **267 productos con variante guardan el costo en la variante y
+  dejan el del producto en CERO** —los 267, sin una sola excepción—, y como el reporte
+  leía el del producto, esos 1,182 renglones contaban como **ganancia completa**:
+  $144,105 de costo invisible en cinco meses, creciendo de $12,284 en julio a $36,093 en
+  noviembre. Lo congela `trg_congelar_el_costo` en `sale_items.costo_unitario`, y lo pone
+  la BASE porque hay **cuatro lugares** que crean renglones de venta —punto de venta,
+  apartado web, pago en línea y `editarVenta()`— y confiar en que los cuatro se acuerden
+  es como nació `trg_marcar_cuando_se_entrego`. **Ojo: solo corre al INSERTAR.** Para leer
+  se usa `costoDelRenglon()` de `lib/costos.js`, que **avisa a gritos** cuando la consulta
+  no pidió la columna: un margen calculado con el costo de hoy se ve idéntico a uno bueno.
+  Vive en su propio archivo, sin tocar la base, porque lo usa una pantalla del navegador.
+  El pasado real ya se perdió —no hay registro de lo que valía un producto en julio—, así
+  que la migración congeló el de hoy: el error que ya traen se queda, pero deja de crecer.
+  Ver `migrations/2026-12-07-el-costo-se-congela.sql` y `scripts/prueba-costo-congelado.mjs`.
+
 - **El punto del repartidor tiene que ganarle a todo lo demás.** Era una flecha de
   tamaño 6 contra paradas de tamaño 14, y como él siempre está parado JUNTO a la entrega
   que va a hacer, quedaba debajo del pin rojo: el dueño lo reportó como "en ningún lugar
