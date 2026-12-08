@@ -461,6 +461,23 @@ lugar hay que preguntar si queda algo por entregar**, igual que hace
   quien ya tenía la pantalla abierta antes de iniciarse la vuelta se le convierta el botón
   solo, sin recargar. Ver `scripts/prueba-captura-en-varias-compus.mjs`.
 
+- **Descartar una vuelta no es borrarla: es deshacer lo que le hizo al inventario.**
+  Capturar le suma stock de VERDAD a productos de verdad y les reescribe el costo, así que
+  borrar la fila de `compras` dejaría las piezas inventadas dentro del inventario y el
+  costo viejo perdido para siempre — mercancía fantasma que nadie podría explicar después.
+  Hace falta por dos razones, y la segunda es la grave: ensayar el módulo sin ensuciar nada,
+  y **el dólar mal tecleado**. Se pregunta UNA vez y ya no se mueve, así que un 1.95 en
+  lugar de 19.50 deja los 50 renglones diez veces abajo y la única salida era darle
+  "deshacer" cincuenta veces. Para poder deshacerlo de verdad, cada renglón guarda
+  `costo_anterior` y `precio_anterior`, leídos con `FOR UPDATE` porque capturan tres
+  personas a la vez y entre leer y escribir no puede colarse nadie. **`descartar_compra()`
+  va del renglón más NUEVO al más viejo**: si el mismo producto se capturó dos veces, su
+  costo anterior solo es el bueno al revés — al derecho, el segundo dejaría el costo del
+  primero. Los productos que nacieron en la vuelta se van con ella, **salvo los que ya
+  tengan una venta o variantes encima**: borrar algo con historia sería mucho peor que
+  dejarlo. Ver `migrations/2026-12-07-descartar-la-vuelta.sql` y
+  `scripts/prueba-descartar-la-vuelta.mjs`.
+
 - **El coteje contra los tickets manda en DÓLARES, no en pesos.** El ticket americano ya
   trae el tax adentro y la etiqueta no, así que se compara `usd × 1.08` contra el total
   impreso. En pesos no sirve: un tipo de cambio mal tecleado —un número que se captura una

@@ -232,3 +232,42 @@ export async function DELETE(req) {
   if (error) return Response.json({ message: error.message }, { status: 400 });
   return Response.json({ ok: true });
 }
+
+// PUT: descartar la vuelta entera, deshaciendo TODO lo que tocó.
+//
+// No es un borrar. Capturar le suma stock de verdad a productos de verdad y les reescribe
+// el costo: borrar nada más el registro dejaría mercancía fantasma en el inventario y el
+// costo viejo perdido. `descartar_compra()` va renglón por renglón del más nuevo al más
+// viejo devolviendo piezas y costos, y se lleva los productos que nacieron en la vuelta
+// si nadie alcanzó a venderlos.
+//
+// Solo admin, porque deshace de un golpe lo que capturaron tres personas.
+export async function PUT(req) {
+  const session = getPanelSession(req);
+  if (!session) return Response.json({ message: "No autorizado" }, { status: 401 });
+  if (session.role !== "admin")
+    return Response.json({ message: "Solo el admin puede descartar una vuelta." }, { status: 403 });
+
+  const body = await req.json().catch(() => ({}));
+  if (body.accion !== "descartar")
+    return Response.json({ message: "Acción desconocida" }, { status: 400 });
+  if (!body.id) return Response.json({ message: "Falta la vuelta" }, { status: 400 });
+
+  const { data: compra } = await supabase
+    .from("compras").select("nombre, estado").eq("id", body.id).single();
+  if (!compra) return Response.json({ message: "Esa vuelta no existe" }, { status: 404 });
+
+  const { data, error } = await supabase.rpc("descartar_compra", { p_compra_id: body.id });
+  if (error) return Response.json({ message: error.message }, { status: 400 });
+
+  const r = Array.isArray(data) ? data[0] : data;
+  return Response.json({
+    ok: true,
+    resumen: {
+      nombre: compra.nombre,
+      renglones: r?.renglones ?? 0,
+      piezas: r?.piezas ?? 0,
+      productos_borrados: r?.productos_borrados ?? 0,
+    },
+  });
+}

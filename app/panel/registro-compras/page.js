@@ -213,6 +213,7 @@ function Abrir({ onAbierta, avisar }) {
 
 function Capturando({ vuelta, setVuelta, esAdmin, onCerrar, avisar }) {
   const [cerrando, setCerrando] = useState(false);
+  const [descartando, setDescartando] = useState(false);
   const totales = useMemo(() => totalesDeLaVuelta(vuelta.items), [vuelta.items]);
 
   return (
@@ -233,12 +234,20 @@ function Capturando({ vuelta, setVuelta, esAdmin, onCerrar, avisar }) {
             </p>
           </div>
           {esAdmin && (
-            <button
-              onClick={() => setCerrando(true)}
-              className="shrink-0 bg-white/10 hover:bg-white/20 text-white text-xs font-black px-4 py-2.5 rounded-xl transition-colors"
-            >
-              Terminar registro
-            </button>
+            <div className="shrink-0 flex gap-2">
+              <button
+                onClick={() => setDescartando(true)}
+                className="bg-white/5 hover:bg-rose-500/20 text-slate-300 hover:text-rose-300 text-xs font-black px-3 py-2.5 rounded-xl transition-colors"
+              >
+                Descartar
+              </button>
+              <button
+                onClick={() => setCerrando(true)}
+                className="bg-white/10 hover:bg-white/20 text-white text-xs font-black px-4 py-2.5 rounded-xl transition-colors"
+              >
+                Terminar registro
+              </button>
+            </div>
           )}
         </div>
 
@@ -249,6 +258,15 @@ function Capturando({ vuelta, setVuelta, esAdmin, onCerrar, avisar }) {
           <Total etiqueta="En dólares" valor={dolares(totales.usd)} resaltado />
         </div>
       </div>
+
+      {descartando && (
+        <Descartar
+          vuelta={vuelta}
+          onListo={() => { setDescartando(false); onCerrar(); }}
+          onCancelar={() => setDescartando(false)}
+          avisar={avisar}
+        />
+      )}
 
       {cerrando
         ? <Cerrar vuelta={vuelta} setVuelta={setVuelta} onListo={() => { setCerrando(false); onCerrar(); }}
@@ -265,6 +283,83 @@ function Total({ etiqueta, valor, resaltado }) {
     <div className={`rounded-2xl px-4 py-3 ${resaltado ? "bg-emerald-500/20 border border-emerald-400/30" : "bg-white/5"}`}>
       <p className="text-[10px] font-black uppercase tracking-widest text-slate-400">{etiqueta}</p>
       <p className={`font-black text-lg leading-tight mt-0.5 ${resaltado ? "text-emerald-300" : "text-white"}`}>{valor}</p>
+    </div>
+  );
+}
+
+/* ── Descartar la vuelta ─────────────────────────────────────────────────────────── */
+
+// Capturar NO es inocuo: cada renglón le sumó stock de verdad a un producto de verdad y
+// le reescribió el costo. Por eso esto no dice "borrar": dice qué se va a DESHACER, con
+// los números delante, y obliga a escribirlo. Un botón de borrar sin esa cuenta deja
+// mercancía fantasma en el inventario que nadie va a poder explicar después.
+function Descartar({ vuelta, onListo, onCancelar, avisar }) {
+  const [texto, setTexto] = useState("");
+  const [yendo, setYendo] = useState(false);
+  const t = totalesDeLaVuelta(vuelta.items);
+  const nuevos = (vuelta.items || []).filter((i) => i.es_nuevo).length;
+
+  const descartar = async () => {
+    setYendo(true);
+    try {
+      const d = await api("/api/panel/registro-compras", {
+        method: "PUT",
+        body: JSON.stringify({ accion: "descartar", id: vuelta.id }),
+      });
+      const r = d.resumen || {};
+      avisar({
+        tipo: "ok",
+        texto: `Se descartó "${r.nombre}": se devolvieron ${r.piezas} piezas en ${r.renglones} renglones`
+          + (r.productos_borrados ? ` y se quitaron ${r.productos_borrados} productos nuevos.` : "."),
+      });
+      onListo();
+    } catch (e) {
+      avisar({ tipo: "error", texto: e.message });
+      setYendo(false);
+    }
+  };
+
+  return (
+    <div className="bg-white border-2 border-rose-300 rounded-3xl p-5 md:p-6 mb-5">
+      <div className="flex items-start justify-between gap-3 mb-4">
+        <div>
+          <h3 className="font-black text-rose-700 text-lg">Descartar esta vuelta</h3>
+          <p className="text-sm text-slate-600 mt-1">
+            No solo se borra el registro: se deshace todo lo que le hizo a tu inventario.
+          </p>
+        </div>
+        <button onClick={onCancelar} className="shrink-0 text-slate-400 hover:text-slate-700 text-2xl leading-none">×</button>
+      </div>
+
+      <div className="bg-rose-50 rounded-2xl px-4 py-4 mb-4 space-y-1.5">
+        <p className="text-sm font-bold text-rose-900">Se van a deshacer:</p>
+        <ul className="text-sm text-rose-800 space-y-1 list-disc pl-5">
+          <li><strong>{t.piezas} {t.piezas === 1 ? "pieza" : "piezas"}</strong> que se le quitarán a los productos</li>
+          <li>El costo de <strong>{t.productos} {t.productos === 1 ? "renglón" : "renglones"}</strong> vuelve a como estaba antes</li>
+          {nuevos > 0 && (
+            <li><strong>{nuevos} {nuevos === 1 ? "producto nuevo" : "productos nuevos"}</strong> se {nuevos === 1 ? "borra" : "borran"}, si nadie alcanzó a venderlos</li>
+          )}
+          <li>Los tickets y la vuelta completa desaparecen</li>
+        </ul>
+      </div>
+
+      <label className="block text-xs font-black uppercase tracking-widest text-slate-400 mb-1.5">
+        Escribe DESCARTAR para confirmar
+      </label>
+      <input
+        value={texto}
+        onChange={(e) => setTexto(e.target.value.toUpperCase())}
+        className="w-full px-4 py-3 rounded-2xl border border-slate-200 focus:border-rose-500 focus:outline-none font-black tracking-widest mb-4"
+        placeholder="DESCARTAR"
+      />
+
+      <button
+        onClick={descartar}
+        disabled={texto !== "DESCARTAR" || yendo}
+        className="w-full bg-rose-600 text-white font-black py-4 rounded-2xl disabled:opacity-30 active:scale-[0.99] transition-transform"
+      >
+        {yendo ? "Deshaciendo…" : "Sí, descartar y devolver todo"}
+      </button>
     </div>
   );
 }
