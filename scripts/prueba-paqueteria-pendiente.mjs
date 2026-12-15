@@ -64,18 +64,39 @@ try {
 
   // 1. Todo lo pendiente de días pasados tiene que estar en pantalla.
   if (!abiertas.length) out.push("  --    hoy no hay paquetes pendientes de días pasados");
-  const dondeSale = [];
   for (const b of abiertas) {
-    const i = texto.indexOf(b.fullName.trim());
-    dondeSale.push(i);
-    if (i >= 0) ok(`sale ${b.fullName.trim()} (agendado ${b.date})`);
+    if (texto.includes(b.fullName.trim())) ok(`sale ${b.fullName.trim()} (agendado ${b.date})`);
     else fail(`NO sale ${b.fullName.trim()}, agendado el ${b.date} y sin cerrar`);
   }
 
   // 2. De la más vieja a la más nueva, que es como él las trabaja.
-  if (dondeSale.length > 1 && dondeSale.every((v, k) => k === 0 || (v > dondeSale[k - 1] && v >= 0)))
-    ok("y salen de la más vieja a la más nueva");
-  else if (dondeSale.length > 1) fail("el orden no va de la más vieja a la más nueva");
+  //
+  // Se mira la FECHA de cada tarjeta en el orden en que están dibujadas, no dónde cae el
+  // nombre en el texto de la página. Buscar el nombre con `indexOf` no sirve aquí: el 14
+  // de diciembre había DOS paquetes de "Cynthia Enciso", el mismo nombre contestaba la
+  // misma posición las dos veces y la prueba gritaba desorden sobre una lista que estaba
+  // perfectamente ordenada. Dos paquetes del mismo día tampoco traen un orden entre
+  // ellos, y exigírselo es inventarse una regla que nadie pidió.
+  //
+  // La liga de preparar de cada tarjeta lleva SU fecha, así que leerlas en el orden del
+  // DOM da la lista real, sin ambigüedad y sin depender de cómo se ve el texto.
+  const fechasEnPantalla = (
+    await p
+      .locator('a[href*="/panel/entregas/preparacion?tipo=paqueteria&fecha="]')
+      .evaluateAll((as) => as.map((a) => a.getAttribute("href")))
+  )
+    .map((h) => (h.match(/fecha=(\d{4}-\d{2}-\d{2})/) || [])[1])
+    .filter(Boolean);
+
+  const desordenada = fechasEnPantalla.findIndex((f, k) => k > 0 && f < fechasEnPantalla[k - 1]);
+  if (fechasEnPantalla.length < 2)
+    out.push("  --    hay menos de dos paquetes pendientes, no se pudo revisar el orden");
+  else if (desordenada === -1)
+    ok(`y salen de la más vieja a la más nueva (${fechasEnPantalla[0]} → ${fechasEnPantalla[fechasEnPantalla.length - 1]})`);
+  else
+    fail(
+      `el orden no va de la más vieja a la más nueva: después del ${fechasEnPantalla[desordenada - 1]} viene el ${fechasEnPantalla[desordenada]}`
+    );
 
   // 3. Lo ya cerrado se va con el día, como en las demás pestañas.
   for (const b of cerradas) {
@@ -88,12 +109,11 @@ try {
   else fail("la tarjeta no enseña la fecha agendada");
 
   // 5. Y la liga de preparar lleva SU fecha, para no tener que adivinarla.
-  const ligas = await p.locator('a[href*="/panel/entregas/preparacion?tipo=paqueteria&fecha="]')
-    .evaluateAll((as) => as.map((a) => a.getAttribute("href")));
-  if (ligas.length >= abiertas.length) ok(`cada tarjeta trae su liga de preparar (${ligas.length})`);
-  else fail(`solo ${ligas.length} tarjetas traen liga de preparar y hay ${abiertas.length} pendientes`);
+  // Son las mismas ligas que se leyeron arriba para revisar el orden.
+  if (fechasEnPantalla.length >= abiertas.length) ok(`cada tarjeta trae su liga de preparar (${fechasEnPantalla.length})`);
+  else fail(`solo ${fechasEnPantalla.length} tarjetas traen liga de preparar y hay ${abiertas.length} pendientes`);
   const vieja = abiertas[0];
-  if (vieja && ligas.some((h) => h.endsWith("fecha=" + vieja.date)))
+  if (vieja && fechasEnPantalla.includes(vieja.date))
     ok(`la liga del paquete del ${vieja.date} lleva su propia fecha, no la de hoy`);
   else if (vieja) fail("ninguna liga lleva la fecha del paquete más viejo");
 
