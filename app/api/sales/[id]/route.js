@@ -39,6 +39,7 @@ export async function GET(req, { params }) {
           paquete_booking_id,
           ubicacion,
           caja,
+          lugar_propio,
           resolucion,
           products ( id, name, barcode, image_url ),
           product_variants ( id, name, option_type )

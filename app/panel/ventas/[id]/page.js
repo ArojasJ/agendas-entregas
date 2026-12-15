@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { useRouter, useParams } from "next/navigation";
 import Link from "next/link";
 import EditarVenta from "./EditarVenta";
-import { cajasDeTexto } from "@/lib/constants";
+import { cajasDeTexto, etiquetaDeLugar } from "@/lib/constants";
 import { leerCifra, limpiarAlEscribir } from "@/lib/cifras";
 import CajasTrasCancelar from "../../CajasTrasCancelar";
 import ElegirUbicacion from "../../ElegirUbicacion";
@@ -32,6 +32,12 @@ export default function SaleDetailPage() {
   const [moviendoLugar, setMoviendoLugar] = useState(false);
   const [lugarElegido, setLugarElegido] = useState(null);
   const [guardandoLugar, setGuardandoLugar] = useState(false);
+  // Y mover UN producto, cuando no cabe donde está lo demás: un espejo grande con tres
+  // blusas. Guarda el renglón que se está moviendo, no un booleano, porque la pregunta
+  // es siempre sobre un producto concreto.
+  const [moviendoProducto, setMoviendoProducto] = useState(null);
+  const [lugarDelProducto, setLugarDelProducto] = useState(null);
+  const [guardandoProducto, setGuardandoProducto] = useState(false);
   const [showRevertModal, setShowRevertModal] = useState(false);
   const [showDueDateModal, setShowDueDateModal] = useState(false);
   const [newDueDate, setNewDueDate] = useState("");
@@ -71,6 +77,41 @@ export default function SaleDetailPage() {
       });
       if (res.ok) setPorSacar((await res.json()).pendientes || []);
     } catch {}
+  };
+
+  // Mover UN producto. `tipo: "venta"` lo vuelve a juntar con su compra, que es la
+  // única salida si alguien lo movió por equivocación: sin eso quedaría marcado para
+  // siempre y mover la compra entera ya no se lo llevaría.
+  const guardarLugarProducto = async (tipo) => {
+    if (!moviendoProducto || guardandoProducto) return;
+    setGuardandoProducto(true);
+    try {
+      const res = await fetch("/api/panel/ubicacion", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json", "x-panel-token": localStorage.getItem("panelToken") || "" },
+        body: JSON.stringify({
+          itemId: moviendoProducto.id,
+          tipo: tipo || lugarDelProducto?.tipo,
+          caja: tipo === "venta" ? null : lugarDelProducto?.caja,
+        }),
+      });
+      if (res.ok) {
+        const nombre = moviendoProducto.products?.name || "El producto";
+        setMoviendoProducto(null);
+        setLugarDelProducto(null);
+        showToast(
+          tipo === "venta" ? `${nombre} vuelve a guardarse con el resto de la compra`
+          : lugarDelProducto?.tipo === "caja" ? `${nombre} va a la caja ${lugarDelProducto.caja}`
+          : `${nombre} va al estante`
+        );
+        fetchSaleDetail();
+      } else {
+        showToast((await res.json()).message || "No se pudo mover el producto", "error");
+      }
+    } catch {
+      showToast("Error de conexión", "error");
+    }
+    setGuardandoProducto(false);
   };
 
   // Mover de lugar lo de esta compra. Antes solo se podía desde la ficha de la
@@ -439,6 +480,15 @@ export default function SaleDetailPage() {
     ["admin", "worker"].includes(panelRole) &&
     !yaCortada &&
     (sale.status === "paid" || sale.status === "credit");
+  // Mover mercancía de lugar NO es editar la venta. El candado del corte existe para
+  // que no se toque dinero ya contado; dónde está guardada una blusa no es dinero, y
+  // una venta cobrada hoy se entrega la semana que viene: sus cosas siguen en una caja
+  // y esa caja tiene que poder corregirse. Con !yaCortada aquí, la mercancía de toda
+  // venta cobrada quedaba con la dirección congelada —y desde la ficha de la clienta
+  // sí se podía mover, así que el candado ni siquiera estaba cerrado: solo escondido.
+  const puedeMoverLugar =
+    ["admin", "worker"].includes(panelRole) &&
+    (sale.status === "paid" || sale.status === "credit");
 
   return (
     <main className="max-w-4xl mx-auto px-4 md:px-8 py-8 relative">
@@ -659,19 +709,35 @@ export default function SaleDetailPage() {
               const guardados = porEntregar.filter((i) => !i.paquete_booking_id);
               const todoEnPaquete = empacados.length > 0 && guardados.length === 0;
 
-              const enCaja = !todoEntregado && !todoEnPaquete && sale.ubicacion === "caja" && sale.caja != null;
-              const enEstante = !todoEntregado && !todoEnPaquete && sale.ubicacion === "estante";
-              // Las demás cajas de la clienta. Si esta compra ya está en la única que
-              // tiene, repetirla no aporta: se omite. Y si ya se entregó todo, ninguna
-              // caja suya tiene que ver con ESTA compra: mandar a buscar ahí es el
-              // mismo error con otro número.
+              // Dónde está de verdad, agrupado por lugar y preguntándole al PRODUCTO.
+              // Antes se leía sale.ubicacion, que es UN lugar para toda la compra; desde
+              // que un producto puede guardarse aparte eso sería decir "Caja 54" encima
+              // de un espejo que está en el estante, y mandar a alguien en balde. Mismo
+              // criterio que loQueTieneGuardado().
+              const porLugar = new Map();
+              if (!todoEntregado) {
+                for (const i of guardados) {
+                  const u = i.ubicacion ?? sale.ubicacion;
+                  const c = i.ubicacion ? i.caja : sale.caja;
+                  if (!u) continue;
+                  const k = `${u}|${c ?? ""}`;
+                  if (!porLugar.has(k)) porLugar.set(k, { ubicacion: u, caja: c, cuantos: 0 });
+                  porLugar.get(k).cuantos += 1;
+                }
+              }
+              const lugares = [...porLugar.values()];
+              const repartido = lugares.length > 1;
+              // Las demás cajas de la clienta. Las que ya salieron arriba no se repiten,
+              // y si ya se entregó todo ninguna caja suya tiene que ver con ESTA compra:
+              // mandar a buscar ahí es el mismo error con otro número.
+              const yaDichas = new Set(lugares.filter((l) => l.ubicacion === "caja").map((l) => Number(l.caja)));
               const susCajas = todoEntregado ? [] :
                 cajasDeTexto(sale.clients?.box_1, sale.clients?.box_2)
-                  .filter((n) => !(enCaja && n === Number(sale.caja)));
+                  .filter((n) => !yaDichas.has(n));
               // Lo que todavía se puede mover: lo entregado ya salió y lo empacado está
               // fuera de su caja esperando la entrega. Si no queda nada, no hay qué mover.
               const sePuedeMover = guardados.length > 0;
-              if (!todoEntregado && !todoEnPaquete && !enCaja && !enEstante && susCajas.length === 0 && !sePuedeMover) return null;
+              if (!todoEntregado && !todoEnPaquete && lugares.length === 0 && susCajas.length === 0 && !sePuedeMover) return null;
               return (
                 <div className="mb-3 px-4 py-3 rounded-2xl bg-slate-50 border border-slate-200 flex flex-wrap items-center gap-x-3 gap-y-1.5">
                   <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">Dónde está</span>
@@ -679,12 +745,26 @@ export default function SaleDetailPage() {
                     <span className="text-sm font-black text-emerald-700 bg-emerald-100 px-2.5 py-1 rounded-lg">✅ Entregado</span>
                   ) : todoEnPaquete ? (
                     <span className="text-sm font-black text-indigo-700 bg-indigo-100 px-2.5 py-1 rounded-lg">🎁 Paquete armado</span>
-                  ) : enCaja ? (
-                    <span className="text-sm font-black text-amber-700 bg-amber-100 px-2.5 py-1 rounded-lg tabular-nums">📦 Caja {sale.caja}</span>
-                  ) : enEstante ? (
-                    <span className="text-sm font-black text-rose-700 bg-rose-100 px-2.5 py-1 rounded-lg">🏷️ Estante</span>
+                  ) : lugares.length > 0 ? (
+                    // Repartida: se enseñan los dos lugares con cuántas cosas hay en cada
+                    // uno. Enseñar solo el primero se vería igual de bien y dejaría la
+                    // mitad de la compra sin dirección.
+                    lugares.map((l) => (
+                      <span
+                        key={`${l.ubicacion}-${l.caja ?? ""}`}
+                        className={`text-sm font-black px-2.5 py-1 rounded-lg tabular-nums ${
+                          l.ubicacion === "caja" ? "text-amber-700 bg-amber-100" : "text-rose-700 bg-rose-100"
+                        }`}
+                      >
+                        {l.ubicacion === "caja" ? `📦 Caja ${l.caja}` : "🏷️ Estante"}
+                        {repartido && <span className="font-bold opacity-70"> · {l.cuantos}</span>}
+                      </span>
+                    ))
                   ) : (
                     <span className="text-sm font-bold text-slate-500">Sin lugar anotado</span>
+                  )}
+                  {repartido && (
+                    <span className="text-xs text-slate-500">Esta compra está repartida en {lugares.length} lugares</span>
                   )}
                   {todoEntregado && (
                     <span className="text-xs text-slate-500">Ya salió de la bodega: no queda nada de esta compra guardado</span>
@@ -699,18 +779,18 @@ export default function SaleDetailPage() {
                   )}
                   {susCajas.length > 0 && (
                     <span className="text-xs text-slate-500">
-                      {todoEnPaquete ? "La clienta tiene" : enCaja ? "También tiene" : enEstante ? "La clienta tiene" : "Búscalo en sus cajas"}{" "}
+                      {lugares.length > 0 ? "También tiene" : todoEnPaquete ? "La clienta tiene" : "Búscalo en sus cajas"}{" "}
                       <span className="font-bold text-slate-700 tabular-nums">
                         {susCajas.map((n) => `caja ${n}`).join(", ")}
                       </span>
                     </span>
                   )}
-                  {sePuedeMover && puedeEditar && (
+                  {sePuedeMover && puedeMoverLugar && (
                     <button
                       onClick={() => { setLugarElegido(null); setMoviendoLugar(true); }}
                       className="ml-auto text-xs font-bold text-slate-500 hover:text-slate-900 underline underline-offset-2"
                     >
-                      {enCaja || enEstante ? "Cambiar" : "Decidir dónde va"}
+                      {lugares.length > 0 ? "Cambiar todo" : "Decidir dónde va"}
                     </button>
                   )}
                 </div>
@@ -741,6 +821,65 @@ export default function SaleDetailPage() {
                     <button onClick={guardarLugar} disabled={!lugarElegido || guardandoLugar}
                       className="py-3 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-white font-bold disabled:opacity-50">
                       {guardandoLugar ? "Guardando…" : "Guardar"}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+            {/* Mover UN producto. Es la excepción —el espejo que no cabe en la caja—, así
+                que vive en su propio modal y no estorba el camino normal. Se reusa
+                ElegirUbicacion para que las opciones sean las mismas de siempre: dos
+                copias de esta lista acaban diciendo cosas distintas. */}
+            {moviendoProducto && (
+              <div className="fixed inset-0 z-[70] bg-slate-900/50 backdrop-blur-sm flex items-end sm:items-center justify-center sm:p-4">
+                <div className="bg-white w-full sm:max-w-md sm:rounded-3xl rounded-t-3xl shadow-2xl flex flex-col max-h-[92vh]">
+                  <div className="shrink-0 p-5 border-b border-slate-200 flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <h2 className="text-lg font-black text-slate-900 leading-tight">¿Dónde se guarda este?</h2>
+                      <p className="text-sm text-slate-500 font-bold truncate mt-0.5">
+                        {moviendoProducto.products?.name || "Producto"}
+                      </p>
+                    </div>
+                    <button onClick={() => { setMoviendoProducto(null); setLugarDelProducto(null); }}
+                      className="shrink-0 w-9 h-9 rounded-xl bg-slate-50 hover:bg-slate-100 flex items-center justify-center text-slate-500">✕</button>
+                  </div>
+                  <div className="flex-1 overflow-y-auto p-5 space-y-4">
+                    <p className="text-xs text-slate-500 leading-snug bg-slate-50 border border-slate-200 rounded-xl px-3 py-2">
+                      Solo se mueve este producto. Lo demás de la compra se queda donde está,
+                      y si después mueves la compra completa, este no se va con ella.
+                    </p>
+                    {/* La salida para el que se movió por equivocación. Sin esto quedaría
+                        marcado para siempre y mover la compra entera ya no lo alcanzaría. */}
+                    {moviendoProducto.lugar_propio && (
+                      <button
+                        onClick={() => guardarLugarProducto("venta")}
+                        disabled={guardandoProducto}
+                        className="w-full text-left px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-50"
+                      >
+                        <span className="block text-sm font-bold text-slate-700">↩︎ Volver a guardarlo con la compra</span>
+                        <span className="block text-[11px] text-slate-400 leading-snug mt-0.5">
+                          Deja de tener lugar propio y vuelve a seguir a la venta
+                          {sale.ubicacion ? ` (${etiquetaDeLugar(sale.ubicacion, sale.caja).texto})` : ""}
+                        </span>
+                      </button>
+                    )}
+                    <ElegirUbicacion
+                      clientId={sale.client_id}
+                      productos={1}
+                      elegida={lugarDelProducto}
+                      onElegir={setLugarDelProducto}
+                      compacto
+                    />
+                  </div>
+                  <div className="shrink-0 p-5 border-t border-slate-200 grid grid-cols-2 gap-3">
+                    <button onClick={() => { setMoviendoProducto(null); setLugarDelProducto(null); }}
+                      className="py-3 rounded-2xl border border-slate-200 text-slate-700 font-bold hover:bg-slate-50">
+                      Cancelar
+                    </button>
+                    <button onClick={() => guardarLugarProducto(lugarDelProducto?.tipo)}
+                      disabled={!lugarDelProducto || guardandoProducto}
+                      className="py-3 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-white font-bold disabled:opacity-50">
+                      {guardandoProducto ? "Guardando…" : "Guardar aquí"}
                     </button>
                   </div>
                 </div>
@@ -825,6 +964,38 @@ export default function SaleDetailPage() {
                                 ⌛ Pendiente de Entrega
                               </span>
                             )}
+                            {/* Dónde está ESTE producto. Lo normal es que diga lo mismo
+                                que la compra; cuando alguien lo guardó aparte —un espejo
+                                que no cabe en la caja— dice su lugar y lo avisa, para que
+                                nadie crea que es un error de la pantalla. Lo que está en
+                                un paquete armado ya salió de su caja: ahí no hay lugar
+                                que mover. */}
+                            {!item.paquete_booking_id && sale.client_id && (() => {
+                              const u = item.ubicacion ?? sale.ubicacion;
+                              const c = item.ubicacion ? item.caja : sale.caja;
+                              return (
+                                <span className="inline-flex items-center gap-1.5 flex-wrap mt-0.5">
+                                  {u ? (
+                                    <span className={`text-[10px] font-black uppercase px-1.5 py-0.5 rounded tabular-nums ${etiquetaDeLugar(u, c).clase}`}>
+                                      {etiquetaDeLugar(u, c).texto}
+                                    </span>
+                                  ) : (
+                                    <span className="text-[10px] font-bold uppercase text-slate-400">Sin lugar</span>
+                                  )}
+                                  {item.lugar_propio && (
+                                    <span className="text-[10px] font-bold text-slate-400">guardado aparte</span>
+                                  )}
+                                  {puedeMoverLugar && (
+                                    <button
+                                      onClick={() => { setLugarDelProducto(null); setMoviendoProducto(item); }}
+                                      className="text-[10px] font-bold text-slate-400 hover:text-slate-900 underline underline-offset-2"
+                                    >
+                                      {item.lugar_propio ? "cambiar" : "guardar aparte"}
+                                    </button>
+                                  )}
+                                </span>
+                              );
+                            })()}
                           </div>
                         );
                       })()}

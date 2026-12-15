@@ -1,5 +1,5 @@
 import { getPanelSession } from "@/lib/panelAuth";
-import { proponerUbicacion, guardarUbicacion, loQueTieneGuardado } from "@/lib/ubicaciones";
+import { proponerUbicacion, guardarUbicacion, loQueTieneGuardado, guardarLugarDelProducto } from "@/lib/ubicaciones";
 
 export const dynamic = "force-dynamic";
 
@@ -32,6 +32,23 @@ export async function PATCH(req) {
 
   await guardarUbicacion({ saleId: saleIds[0], tipo, caja, aMover: saleIds.slice(1) });
   return Response.json({ ok: true });
+}
+
+// Mover de lugar UN producto de la venta, cuando no cabe donde está lo demás.
+//
+// Va aparte del PATCH a propósito: ese mueve la compra entera y es lo normal; este es
+// la excepción y toca un solo renglón. `tipo: "venta"` lo vuelve a juntar con su compra.
+export async function PUT(req) {
+  const session = getPanelSession(req);
+  if (!session) return Response.json({ message: "No autorizado" }, { status: 401 });
+
+  const { itemId, tipo, caja } = await req.json();
+  try {
+    const r = await guardarLugarDelProducto({ itemId, tipo, caja });
+    return Response.json({ ok: true, ...r });
+  } catch (e) {
+    return Response.json({ message: e.message || "No se pudo mover" }, { status: 400 });
+  }
 }
 
 // Lo que tiene guardado una clienta, para mostrarlo en su ficha.

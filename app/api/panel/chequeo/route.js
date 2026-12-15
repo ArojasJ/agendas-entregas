@@ -32,7 +32,7 @@ export async function GET(req) {
     let q = supabase
       .from("sale_items")
       .select(`
-        id, quantity, delivery_status,
+        id, quantity, delivery_status, ubicacion, caja,
         products ( name ),
         sales!inner ( id, created_at, status, ubicacion, caja,
                       clients!inner ( id, name, instagram, box_1, box_2 ) )
@@ -43,7 +43,12 @@ export async function GET(req) {
       // El rezago es de quienes quedaron sin caja; con caja asignada el lugar ya se sabe
       .is("sales.clients.box_1", null)
       .is("sales.clients.box_2", null)
-      .is("sales.ubicacion", null)
+      // El lugar se le pregunta al PRODUCTO, no a la venta. Daban lo mismo mientras el
+      // lugar fuera uno por compra; desde que un producto puede guardarse aparte, no:
+      // preguntándole a la venta, un espejo ya acomodado en su propia caja seguiría
+      // saliendo aquí pidiendo que lo acomoden, y uno sin lugar dentro de una venta que
+      // sí lo tiene no saldría nunca.
+      .is("ubicacion", null)
       // Lo que ya está en un paquete armado SÍ tiene lugar: está listo para salir y
       // su entrega lo va a marcar. Seguía saliendo aquí porque este filtro miraba el
       // lugar de la venta y el paquete se guarda por producto.
@@ -92,8 +97,8 @@ export async function GET(req) {
       nombre: item.products?.name || "(producto eliminado)",
       cantidad: item.quantity,
       compradoEl: venta.created_at,
-      ubicacion: venta.ubicacion,
-      cajaVenta: venta.caja,
+      ubicacion: item.ubicacion,
+      cajaVenta: item.caja,
     });
   }
 

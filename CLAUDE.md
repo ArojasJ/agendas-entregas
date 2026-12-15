@@ -11,16 +11,45 @@ El lugar de la mercancía vive en el producto:
 |---|---|
 | Caja / Estante | `sale_items.ubicacion` + `sale_items.caja` |
 | Paquete armado | `sale_items.paquete_booking_id` |
+| Guardado aparte | `sale_items.lugar_propio` |
 
 `sales.ubicacion` sigue existiendo y sigue siendo lo que escribe la aplicación —hay
-seis lugares que lo hacen—, pero ya no es de donde se lee. Dos disparadores lo bajan
-al producto: `trg_bajar_lugar_a_los_productos` cuando cambia la venta, y
-`trg_heredar_lugar_de_la_compra` cuando se agrega un producto. Ver la migración
-`2026-11-14-lugar-por-producto.sql`.
+seis lugares que lo hacen—, pero ya no es de donde se lee: es el lugar **por default**
+de la compra, el que heredan sus productos mientras nadie mueva ninguno. Dos
+disparadores lo bajan al producto: `trg_bajar_lugar_a_los_productos` cuando cambia la
+venta, y `trg_heredar_lugar_de_la_compra` cuando se agrega un producto. Ver las
+migraciones `2026-11-14-lugar-por-producto.sql` y
+`2026-12-15-el-lugar-de-cada-producto.sql`.
 
-**El día que una pantalla guarde el lugar de UN producto por su cuenta, el disparador
-se lo borraría en la siguiente escritura de la venta: ese día hay que quitarlo y dejar
-de escribir `sales.ubicacion`.**
+**Un producto puede guardarse aparte, y entonces el disparador lo deja en paz.** Esa
+migración de noviembre avisaba que el día que una pantalla guardara el lugar de UN
+producto habría que quitar el disparador; ese día llegó —un espejo grande no cabe en la
+caja donde sí caben las tres blusas— y en vez de quitarlo se le enseñó a respetar
+`lugar_propio`. Lo escribe `guardarLugarDelProducto()`, con `tipo: "venta"` para volver
+a juntarlo. Lo normal no cambió: vendes y todo hereda el lugar de la compra.
+
+**Lo que de verdad se rompió al hacerlo, y es lo que hay que cuidar:** `cajasLibres()` y
+`duenosDeCajas()` son lo único que impide meter mercancía de dos clientas en la misma
+caja, y le preguntaban a la VENTA (`sales.ubicacion = 'caja'`, `sales.caja`). Una caja
+ocupada por un solo producto movido a mano **no aparece ahí**: con la compra en estante,
+`sales.caja` es null y esa caja se ve LIBRE. Es la caja 29 de Michelle Ac otra vez, que
+ya acabó con cosas de dos personas revueltas. Las dos le preguntan ahora a `sale_items`.
+Medido al cambiarlas: las dos consultas ven **las mismas 112 cajas ocupadas**, cero
+diferencias — el cambio no movió nada de lo de hoy, solo abrió lo que antes era ciego.
+
+**Mover mercancía de lugar NO es editar la venta.** El candado del corte de caja protege
+dinero ya contado; dónde está guardada una blusa no es dinero. Una venta cobrada hoy se
+entrega la semana que viene: sus cosas siguen en una caja y esa caja tiene que poder
+corregirse. El botón de cambiar lugar colgaba de `puedeEditar`, que incluye `!yaCortada`,
+así que toda venta ya cortada tenía la dirección de su mercancía congelada — y desde la
+ficha de la clienta sí se podía mover, o sea que el candado ni siquiera estaba cerrado:
+solo escondido. Va por `puedeMoverLugar`.
+
+**Y una compra repartida tiene que DECIR que está repartida.** El encabezado "Dónde está"
+leía `sales.ubicacion`, que es un solo lugar: con el espejo en el estante habría seguido
+diciendo "Caja 54" y mandando a alguien en balde. Ahora agrupa por lugar real y enseña
+los dos con cuántas cosas hay en cada uno. Ver `scripts/prueba-guardar-aparte.mjs` y
+`scripts/e2e-lugar-por-producto.mjs`.
 
 Ya se equivocaron tres pantallas preguntándole el lugar a la venta, y las tres se
 arreglaron por separado:
