@@ -495,3 +495,19 @@ lugar hay que preguntar si queda algo por entregar**, igual que hace
   que va a hacer, quedaba debajo del pin rojo: el dueño lo reportó como "en ningún lugar
   me sale el puntito". Es lo único que se mueve en esa pantalla y hay que encontrarlo de
   un vistazo — punto grande, halo y `zIndex` por encima de todo.
+
+- **Una pantalla que se baja todo y filtra en el navegador se pone lenta sola.** El
+  Dashboard pedía las ventas de TODA la historia del negocio y tiraba el 86% adentro,
+  porque su filtro viene en "Últimos 30 días": **3,372 ventas, 2.92 MB y 9.4 segundos
+  para enseñar 469**. Nadie lo escribió mal; nació bien con 200 ventas y se fue pudriendo
+  a 400 ventas al mes, que es lo peligroso —el día que se note ya lleva meses—. El
+  periodo se recorta en la BASE (`?desde=`) y las columnas se nombran: con `*` viajaban
+  las 18 de `sales` para usar cinco. Medido después: **0.96 s y 0.25 MB, 10.8× más
+  rápido**. Dos trampas al hacerlo: la tabla de 7 días lee `sales`, no lo que la pantalla
+  filtró, así que **nunca se le piden a la base menos de 7 días** por corto que esté el
+  filtro —con "Ayer" saldría en ceros y una tabla de ceros se ve igual de bien que una
+  llena—, y se piden dos días de más porque la base guarda UTC y la pantalla compara en
+  hora local. **No hizo falta ningún índice:** `sales` pesa 880 kB y la consulta pelada
+  tarda 0.7 ms; lo que pesaba eran los joins y los megas de regreso. Medir antes de
+  tocar la base. Ver `scripts/medir-analytics.mjs`,
+  `scripts/prueba-dashboard-por-periodo.mjs` y `scripts/e2e-dashboard-periodo.mjs`.

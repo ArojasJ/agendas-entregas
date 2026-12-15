@@ -20,13 +20,36 @@ export default function DashboardPage() {
   const [activeChart, setActiveChart] = useState(null);
   const [timeFilter, setTimeFilter] = useState("30d");
 
-  useEffect(() => { fetchAnalytics(); }, []);
+  // Desde cuándo pedirle las ventas a la base.
+  //
+  // El Dashboard se bajaba TODAS las ventas del negocio y tiraba el 86% aquí adentro:
+  // 2.92 MB y 9.4 segundos para enseñar 30 días. Ahora el periodo se recorta en la base.
+  //
+  // Dos cosas que no se pueden perder de vista:
+  //   · La tabla de 7 días lee `sales`, no `filteredSales`. Con el filtro en "Ayer" el
+  //     periodo son 2 días, así que SIEMPRE se piden al menos 7 o esa tabla sale en ceros.
+  //   · Se piden 2 días de más porque la base guarda UTC y aquí se compara en hora local.
+  //     `filteredSales` vuelve a filtrar con la fecha local, que es la buena; lo de más
+  //     sobra a propósito.
+  const DIAS = { hoy: 0, ayer: 1, "7d": 7, "30d": 30, "90d": 90 };
+  const desdeDelFiltro = (filtro) => {
+    if (filtro === "historico") return null;
+    const dias = Math.max(DIAS[filtro] ?? 30, 7) + 2;
+    const d = new Date();
+    d.setDate(d.getDate() - dias);
+    d.setHours(0, 0, 0, 0);
+    return d.toISOString();
+  };
 
-  const fetchAnalytics = async () => {
+  useEffect(() => { fetchAnalytics(timeFilter); }, [timeFilter]);
+
+  const fetchAnalytics = async (filtro = timeFilter) => {
     setLoading(true);
     try {
       const token = localStorage.getItem("panelToken") || "";
-      const res = await fetch("/api/analytics", { headers: { "x-panel-token": token } });
+      const desde = desdeDelFiltro(filtro);
+      const url = desde ? `/api/analytics?desde=${encodeURIComponent(desde)}` : "/api/analytics";
+      const res = await fetch(url, { headers: { "x-panel-token": token } });
       if (res.ok) {
         const data = await res.json();
         setSales(data.sales || []);
@@ -130,6 +153,11 @@ export default function DashboardPage() {
   };
 
   const renderFullChart = () => {
+    // Cambiar el filtro vuelve a preguntarle a la base, y "Histórico Completo" tarda.
+    // Sin esto la gráfica se queda enseñando el periodo ANTERIOR mientras llega el nuevo:
+    // se escoge "Histórico" y por unos segundos se siguen viendo los últimos días, que es
+    // peor que no ver nada porque no se nota.
+    if (loading) return <div className="h-64 flex items-center justify-center opacity-50">Cargando el periodo…</div>;
     if (filteredSales.length === 0) return <div className="h-64 flex items-center justify-center opacity-50">No hay datos en este periodo</div>;
     switch (activeChart) {
       case "ventas":
