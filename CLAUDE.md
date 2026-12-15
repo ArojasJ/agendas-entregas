@@ -511,3 +511,19 @@ lugar hay que preguntar si queda algo por entregar**, igual que hace
   tarda 0.7 ms; lo que pesaba eran los joins y los megas de regreso. Medir antes de
   tocar la base. Ver `scripts/medir-analytics.mjs`,
   `scripts/prueba-dashboard-por-periodo.mjs` y `scripts/e2e-dashboard-periodo.mjs`.
+
+- **El Punto de venta no enseña nada hasta que tecleas dos letras, y aun así se bajaba el
+  catálogo entero.** 2,398 productos y 1.17 MB en cada apertura para una lista que arranca
+  vacía; **1,952 estaban agotados** y solo salían grisados estorbando. Ahora pide
+  `?conStock=1` —226 productos, 0.16 MB— y lo agotado se le pregunta a la base al
+  buscarlo (`?q=`), que es lo que decidió el dueño: lo agotado tiene que seguir
+  encontrándose, porque a veces solo se quiere ver el precio. **Inventario sigue
+  pidiéndolos TODOS** y no se le toca: ahí es donde se recapturan en cada vuelta a
+  Estados Unidos. Tres trampas, las tres ya cazadas: el stock de un producto con
+  variantes **vive en la variante** y el del padre se quedó viejo en 206 —filtrar por
+  `products.stock` deja fuera los colores y mete agotados, el mismo error que costó
+  $144,105 con el costo—; la búsqueda tiene que mirar **nombre y código de la VARIANTE**,
+  porque en el mostrador se escanea el código de un color; y mientras la base contesta se
+  dice **"Buscando en el catálogo…", nunca "Sin coincidencias"**, porque quien lee eso
+  deja de teclear y el producto sí existía. Ver `scripts/prueba-pos-sin-agotados.mjs` y
+  `scripts/e2e-pos-busca-agotados.mjs`.

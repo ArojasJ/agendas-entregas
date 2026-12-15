@@ -74,8 +74,12 @@ export default function PosPage() {
     setLoading(true);
     try {
       const token = localStorage.getItem("panelToken") || "";
+      // Solo lo que se puede vender hoy. El catálogo entero son 2,398 productos —1.17 MB—
+      // y 1,952 están agotados; esta pantalla ni siquiera enseña la lista hasta que
+      // alguien teclea dos letras. Lo agotado se sigue encontrando: `buscarEnElCatalogo()`
+      // le pregunta a la base cuando lo tecleado no está en lo que se bajó.
       const [resProd, resCli] = await Promise.all([
-        fetch("/api/products", { headers: { "x-panel-token": token } }),
+        fetch("/api/products?conStock=1", { headers: { "x-panel-token": token } }),
         fetch("/api/clients", { headers: { "x-panel-token": token } })
       ]);
       
@@ -244,6 +248,51 @@ export default function PosPage() {
       .catch(() => {});
   }, []);
 
+  // Lo agotado NO se baja al abrir: se le pregunta a la base cuando lo que se teclea no
+  // aparece en lo que sí hay. Se espera un respiro entre tecla y tecla —si no, escribir
+  // "bolsa" manda seis consultas— y se descarta la respuesta vieja: la de "bol" puede
+  // llegar después de la de "bolsa" y pintar lo que no es.
+  const [delCatalogo, setDelCatalogo] = useState([]);
+  const [buscandoEnCatalogo, setBuscandoEnCatalogo] = useState(false);
+  const laUltimaBusqueda = useRef(0);
+
+  const hayLocal = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (q.length < 2) return true;
+    return products.some(
+      (p) =>
+        p.name.toLowerCase().includes(q) ||
+        (p.barcode && p.barcode.includes(search.trim())) ||
+        (p.product_variants || []).some(
+          (v) => v.name?.toLowerCase().includes(q) || v.barcode?.includes(search.trim())
+        )
+    );
+  }, [products, search]);
+
+  useEffect(() => {
+    const q = search.trim();
+    if (q.length < 2 || hayLocal) { setDelCatalogo([]); setBuscandoEnCatalogo(false); return; }
+
+    const mia = ++laUltimaBusqueda.current;
+    setBuscandoEnCatalogo(true);
+    const esperar = setTimeout(async () => {
+      try {
+        const token = localStorage.getItem("panelToken") || "";
+        const res = await fetch(`/api/products?q=${encodeURIComponent(q)}`, {
+          headers: { "x-panel-token": token },
+        });
+        const data = res.ok ? await res.json() : null;
+        if (mia !== laUltimaBusqueda.current) return; // llegó tarde: ya se tecleó otra cosa
+        setDelCatalogo(data?.products || []);
+      } catch {
+        if (mia === laUltimaBusqueda.current) setDelCatalogo([]);
+      } finally {
+        if (mia === laUltimaBusqueda.current) setBuscandoEnCatalogo(false);
+      }
+    }, 350);
+    return () => clearTimeout(esperar);
+  }, [search, hayLocal]);
+
   const filteredProducts = useMemo(() => {
     const precio = fueraDeBodega ? Number(precioFiltro) : NaN;
     const hayPrecio = Number.isFinite(precio) && String(precioFiltro).trim() !== "";
@@ -256,7 +305,11 @@ export default function PosPage() {
       Number(p.price) === precio ||
       (p.product_variants || []).some((v) => Number(v.price) === precio);
 
-    return products.filter((p) => {
+    // Lo que trajo la base se suma a lo que ya estaba, sin repetir.
+    const yaEstan = new Set(products.map((p) => p.id));
+    const todos = [...products, ...delCatalogo.filter((p) => !yaEstan.has(p.id))];
+
+    return todos.filter((p) => {
       const porNombre =
         !search || search.trim().length < 2
           ? true
@@ -265,7 +318,7 @@ export default function PosPage() {
             (p.product_variants || []).some((v) => v.name?.toLowerCase().includes(q) || v.barcode?.includes(search));
       return porNombre && (!hayPrecio || cuesta(p));
     });
-  }, [products, search, fueraDeBodega, precioFiltro]);
+  }, [products, delCatalogo, search, fueraDeBodega, precioFiltro]);
 
   // Son más de mil clientas: pintarlas todas deja el celular pegado varios
   // segundos cada vez que se abre el listado. Se muestran las primeras y se
@@ -467,6 +520,14 @@ export default function PosPage() {
               <span className="text-6xl mb-4">🔍</span>
               <p className="text-lg font-bold">Busca un producto</p>
               <p className="text-sm">Escribe el nombre o escanea el código</p>
+            </div>
+          ) : buscandoEnCatalogo && filteredProducts.length === 0 ? (
+            // Mientras la base contesta NO se dice "sin coincidencias": quien lo lee deja
+            // de teclear y se va, y el producto sí estaba —nada más estaba agotado—.
+            <div className="flex flex-col items-center justify-center h-36 lg:h-64 opacity-40">
+              <span className="text-6xl mb-4">🔎</span>
+              <p className="text-lg font-bold">Buscando en el catálogo…</p>
+              <p className="text-sm">No está entre lo que hay en existencia</p>
             </div>
           ) : filteredProducts.length === 0 ? (
             <div className="flex flex-col items-center justify-center h-36 lg:h-64 opacity-30">

@@ -37,16 +37,67 @@ async function uploadImage(base64Data, productName) {
   }
 }
 
-// GET: Obtener todos los productos
+// GET: Obtener los productos.
+//
+// Por omisión siguen saliendo TODOS, porque Inventario y Categorías los necesitan: ahí se
+// recaptura lo agotado en cada vuelta a Estados Unidos y ahí se ve la historia completa.
+//
+// Pero son 2,398 productos —1.17 MB— de los cuales solo 432 tienen existencias, y el
+// Punto de venta ni siquiera enseña la lista hasta que alguien teclea dos letras: se
+// bajaba el catálogo entero para una pantalla que arranca vacía. Para eso están:
+//
+//   ?conStock=1  → solo lo que se puede vender hoy (el producto, o alguna de sus variantes)
+//   ?q=<texto>   → busca en TODO el catálogo, agotados incluidos, y devuelve pocos
+//
+// Los dos juntos son el Punto de venta: arranca con lo vendible para que buscar sea
+// instantáneo, y cuando lo que se teclea no está en esa lista le pregunta a la base.
+// Así lo agotado se sigue pudiendo encontrar sin bajarlo de a gratis 2,398 veces.
 export async function GET(req) {
   const session = getPanelSession(req);
   if (!session) {
     return Response.json({ message: "No autorizado" }, { status: 401 });
   }
 
+  const { searchParams } = new URL(req.url);
+  const soloConStock = searchParams.get("conStock") === "1";
+  const busca = (searchParams.get("q") || "").trim();
+
   const variantFields = "product_variants(id, name, stock, price, cost, barcode, option_type, image_url, images)";
   const baseFields = "id, name, category, stock, barcode, cost, price, description, image_url, images, created_at, created_by_staff_id";
   const selectFields = `${baseFields}, ${variantFields}`;
+
+  // Los 267 productos con variante guardan el stock EN LA VARIANTE y dejan el del padre
+  // en cero. Preguntar nada más por `products.stock > 0` los dejaría a todos fuera, que es
+  // justo el error que ya costó caro con el costo. Así que primero se pregunta qué
+  // productos tienen alguna variante con piezas.
+  let idsConVariante = [];
+  if (soloConStock) {
+    const { data: vivas, error: errVar } = await supabase
+      .from("product_variants")
+      .select("product_id")
+      .gt("stock", 0);
+    if (errVar) {
+      console.error("Error al leer variantes con stock:", errVar);
+      return Response.json({ message: "Error al leer inventario" }, { status: 500 });
+    }
+    idsConVariante = [...new Set((vivas || []).map((v) => v.product_id).filter(Boolean))];
+  }
+
+  // Las comas y los paréntesis parten el filtro `or` de PostgREST a la mitad.
+  const limpio = busca.replace(/[,()*]/g, " ").trim();
+
+  // Buscar también por el nombre y el código de la VARIANTE. En el Punto de venta se
+  // teclea "negra" o se escanea el código de un color, no el del producto padre: una
+  // búsqueda que solo mire `products` contesta "sin coincidencias" sobre algo que existe.
+  let idsPorVariante = [];
+  if (limpio) {
+    const { data: vs } = await supabase
+      .from("product_variants")
+      .select("product_id")
+      .or(`name.ilike.%${limpio}%,barcode.eq.${limpio}`)
+      .limit(200);
+    idsPorVariante = [...new Set((vs || []).map((v) => v.product_id).filter(Boolean))];
+  }
 
   const allProducts = [];
   let from = 0;
@@ -54,9 +105,22 @@ export async function GET(req) {
   let fetchError = null;
 
   while (true) {
-    const { data, error } = await supabase
-      .from("products")
-      .select(selectFields)
+    let query = supabase.from("products").select(selectFields);
+
+    if (soloConStock) {
+      query = idsConVariante.length
+        ? query.or(`stock.gt.0,id.in.(${idsConVariante.join(",")})`)
+        : query.gt("stock", 0);
+    }
+
+    if (busca) {
+      if (!limpio) break;
+      const partes = [`name.ilike.%${limpio}%`, `barcode.eq.${limpio}`];
+      if (idsPorVariante.length) partes.push(`id.in.(${idsPorVariante.join(",")})`);
+      query = query.or(partes.join(","));
+    }
+
+    const { data, error } = await query
       .order("name", { ascending: true })
       .range(from, from + pageSize - 1);
 
@@ -64,6 +128,7 @@ export async function GET(req) {
     if (!data || data.length === 0) break;
     allProducts.push(...data);
     if (data.length < pageSize) break;
+    if (busca) break; // buscando no se pagina: lo que no salió en 500 no lo va a teclear nadie
     from += pageSize;
   }
 
@@ -72,9 +137,19 @@ export async function GET(req) {
     return Response.json({ message: "Error al leer inventario" }, { status: 500 });
   }
 
-  // OPTIMIZACIÓN CRÍTICA: Si la imagen es Base64 (pesada), la removemos de la lista 
+  // Un producto con variantes vale por sus variantes, NO por el stock del padre: ese
+  // número se quedó viejo en 206 productos —dicen tener piezas mientras todos sus colores
+  // están en cero—. El mostrador ya lo sabe (suma las variantes y los pinta "Agotado");
+  // si la base no usa la misma regla, se bajan 206 renglones que nadie puede vender.
+  const sePuedeVender = (p) => {
+    const vs = p.product_variants || [];
+    return vs.length ? vs.some((v) => Number(v.stock) > 0) : Number(p.stock) > 0;
+  };
+  const productosFiltrados = soloConStock ? allProducts.filter(sePuedeVender) : allProducts;
+
+  // OPTIMIZACIÓN CRÍTICA: Si la imagen es Base64 (pesada), la removemos de la lista
   // para evitar colapsar la conexión. El usuario deberá re-subirla para que sea una URL.
-  const optimizedProducts = allProducts.map(p => {
+  const optimizedProducts = productosFiltrados.map(p => {
     if (p.image_url && p.image_url.startsWith("data:image")) {
       return { ...p, image_url: null, _hasLegacyImage: true };
     }
