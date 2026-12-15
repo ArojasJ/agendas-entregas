@@ -59,23 +59,77 @@ export async function GET(req) {
   }
 
   // 1) bookings (paginado para superar el límite de 1000 filas de PostgREST)
-  const allBookings = [];
-  let bFrom = 0;
-  const bPage = 500;
-  let bookingsError = null;
-  while (true) {
-    const { data: bData, error: bErr } = await supabase
-      .from("bookings")
-      .select("*")
-      .order("createdAt", { ascending: false })
-      .range(bFrom, bFrom + bPage - 1);
-    if (bErr) { bookingsError = bErr; break; }
-    if (!bData || bData.length === 0) break;
-    allBookings.push(...bData);
-    if (bData.length < bPage) break;
-    bFrom += bPage;
+  //
+  // Sin filtros salen TODAS, y así se queda: `/agendar` y el detalle de venta las piden
+  // así, y el detalle puede ser de una venta de hace meses.
+  //
+  // Pero son 3,676 entregas —2.87 MB— y la pantalla de Entregas enseña 73: las 21 de hoy
+  // en adelante más las 52 paqueterías que siguen pendientes. 98% de desperdicio, y el
+  // repartidor se lo baja desde la calle con datos. Por eso:
+  //
+  //   ?desde= / ?hasta=  recortan por el día de la entrega
+  //   ?instagram=        busca una clienta en TODA la historia
+  //   ?abiertas=1        además de lo anterior, SIEMPRE trae la paquetería pendiente,
+  //                      por vieja que sea. Esa regla ya está escrita en CLAUDE.md y no
+  //                      la puede romper un recorte por fecha.
+  const { searchParams } = new URL(req.url);
+  const desde = searchParams.get("desde");
+  const hasta = searchParams.get("hasta");
+  const instagram = (searchParams.get("instagram") || "").trim().replace(/^@/, "");
+  const conAbiertas = searchParams.get("abiertas") === "1";
+
+  // Trae un pedazo con los filtros puestos. Devuelve [] si algo truena.
+  const traerPagina = async (ponerFiltros, from, page) => {
+    let q = supabase.from("bookings").select("*");
+    q = ponerFiltros(q);
+    return q.order("createdAt", { ascending: false }).range(from, from + page - 1);
+  };
+
+  const traerTodas = async (ponerFiltros) => {
+    const acumulado = [];
+    let from = 0;
+    const page = 500;
+    while (true) {
+      const { data, error } = await traerPagina(ponerFiltros, from, page);
+      if (error) return { data: null, error };
+      if (!data || data.length === 0) break;
+      acumulado.push(...data);
+      if (data.length < page) break;
+      from += page;
+    }
+    return { data: acumulado, error: null };
+  };
+
+  const conFiltros = (q) => {
+    if (desde) q = q.gte("date", desde);
+    if (hasta) q = q.lte("date", hasta);
+    if (instagram) q = q.ilike("instagram", `%${instagram}%`);
+    return q;
+  };
+
+  const { data: principales, error: bookingsError } = await traerTodas(conFiltros);
+
+  // Las paqueterías que siguen abiertas se piden aparte y se suman sin repetir. Pedirlas
+  // dentro del mismo `or` que las fechas obliga a armar el filtro a mano y se rompe solo;
+  // son 52 renglones, una consulta de más no se siente.
+  let abiertas = [];
+  if (conAbiertas && !bookingsError) {
+    const { data: pend } = await traerTodas((q) =>
+      q.eq("type", "paqueteria").not("delivery_status", "in", '("entregado","cancelado","no_entregado")')
+    );
+    abiertas = pend || [];
   }
-  const bookings = allBookings;
+
+  const porId = new Map();
+  for (const b of principales || []) porId.set(b.id, b);
+  for (const b of abiertas) if (!porId.has(b.id)) porId.set(b.id, b);
+
+  // Volver a ordenar NO sobra: juntar dos consultas deja las paqueterías pegadas al final,
+  // y quien recibe esta lista da por hecho que viene de la más nueva a la más vieja —que
+  // es como salía cuando era una sola consulta—.
+  const bookings = [...porId.values()].sort(
+    (a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0)
+  );
   const error = bookingsError;
 
   // 2) blocked_days

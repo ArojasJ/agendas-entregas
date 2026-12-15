@@ -71,12 +71,14 @@ function formatBlockedMX(dateStr) {
   });
 }
 
+// Una fecha como la escribe un <input type="date">, en hora LOCAL. Con toISOString()
+// una entrega de hoy en la noche se guarda con la fecha de mañana.
+function toInputDate(d) {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
 function getTodayInputDate() {
-  const now = new Date();
-  const year = now.getFullYear();
-  const month = String(now.getMonth() + 1).padStart(2, "0");
-  const day = String(now.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
+  return toInputDate(new Date());
 }
 
 function normalizeInstagram(ig) {
@@ -286,12 +288,42 @@ export default function PanelPage() {
     }
   };
 
+  // Qué pedazo de la historia pedirle a la base.
+  //
+  // Esta pantalla enseña 73 entregas —21 de hoy en adelante y 52 paqueterías pendientes—
+  // y se bajaba las 3,676 de siempre: 2.87 MB, en el celular del repartidor, con datos.
+  //
+  // El piso son 60 días y no 14 (que es lo que necesita la gráfica) por el dinero: la
+  // caja suma los domicilios cobrados en efectivo DESPUÉS del último corte, y eso se mide
+  // con `delivered_at`, no con `date`. Si un corte se atrasa, o una entrega vieja se
+  // marca hoy, un recorte apretado le quitaría pesos al esperado sin que nadie lo note.
+  // 60 días cubre cualquier atraso real y aun así baja el peso a una fracción.
+  const PISO_DE_DIAS = 60;
+  const parametrosDeLaConsulta = () => {
+    const p = new URLSearchParams();
+    // La paquetería pendiente va SIEMPRE, por vieja que sea: es regla de la casa.
+    p.set("abiertas", "1");
+
+    // "Todas" en florería es justamente pedir el historial completo: ahí no hay piso.
+    if (verTodaFloreria) return p;
+
+    const piso = new Date();
+    piso.setDate(piso.getDate() - PISO_DE_DIAS);
+    const desde = filterStart && filterStart < toInputDate(piso) ? filterStart : toInputDate(piso);
+    p.set("desde", desde);
+    if (filterEnd) p.set("hasta", filterEnd);
+    // Buscar una clienta busca en TODA la historia, como antes: si no se manda, el filtro
+    // solo miraría lo que ya se bajó y encontraría de menos sin avisar.
+    if (filterInstagram.trim()) { p.delete("desde"); p.set("instagram", filterInstagram.trim()); }
+    return p;
+  };
+
   const fetchBookings = async () => {
     setLoadingData(true);
     try {
       const token = localStorage.getItem("panelToken") || "";
       const [resB, resC] = await Promise.all([
-        fetch("/api/bookings", { headers: { "x-panel-token": token } }),
+        fetch(`/api/bookings?${parametrosDeLaConsulta()}`, { headers: { "x-panel-token": token } }),
         fetch("/api/clients", { headers: { "x-panel-token": token } })
       ]);
 
@@ -382,6 +414,19 @@ export default function PanelPage() {
       fetchPaqueterias();
     }
   }, [authorized, isAdmin]);
+
+  // Los filtros ya no recortan nada más lo que está en la memoria: ahora viajan a la base,
+  // porque lo que se bajó al abrir son los últimos 60 días. Poner una fecha de enero, o
+  // teclear una @, tiene que volver a preguntar o se vería de menos sin avisar —que es
+  // justo como se esconden estos errores: un filtro que contesta "nada" se ve igual que
+  // uno que contesta bien—. Se espera un respiro entre tecla y tecla de la @.
+  const primeraVez = useRef(true);
+  useEffect(() => {
+    if (!authorized) return;
+    if (primeraVez.current) { primeraVez.current = false; return; }
+    const esperar = setTimeout(() => { fetchBookings(); }, filterInstagram.trim() ? 400 : 0);
+    return () => clearTimeout(esperar);
+  }, [authorized, filterStart, filterEnd, filterInstagram, verTodaFloreria]);
 
   const fetchSettings = async () => {
     try {
@@ -710,19 +755,35 @@ export default function PanelPage() {
     }
   };
 
-  const openHistoryForInstagram = (igRaw) => {
+  // El historial de una clienta es justo lo que NO cabe en los 60 días que se bajan al
+  // abrir: su primera entrega puede ser de mayo. Se le pregunta a la base cada vez, en vez
+  // de filtrar la memoria —que contestaría con las de este bimestre y se vería completo—.
+  const openHistoryForInstagram = async (igRaw) => {
     const igNorm = normalizeInstagram(igRaw);
     if (!igNorm) return;
-    const allForThisUser = bookings
-      .filter((bk) => normalizeInstagram(bk.instagram) === igNorm)
-      .sort((a, b) => {
+    const ordenar = (lista) =>
+      [...lista].sort((a, b) => {
         const da = a.created_at ? new Date(a.created_at).getTime() : 0;
         const db = b.created_at ? new Date(b.created_at).getTime() : 0;
         return db - da;
       });
+
     setHistoryInstagram(igRaw);
-    setHistoryBookings(allForThisUser);
+    setHistoryBookings(ordenar(bookings.filter((bk) => normalizeInstagram(bk.instagram) === igNorm)));
     setShowHistoryModal(true);
+
+    try {
+      const token = localStorage.getItem("panelToken") || "";
+      const res = await fetch(`/api/bookings?instagram=${encodeURIComponent(igNorm)}`, {
+        headers: { "x-panel-token": token },
+      });
+      if (!res.ok) return; // sin señal se queda lo que ya había, que es mejor que vaciarlo
+      const data = await res.json();
+      const suyas = (data.bookings || []).filter((bk) => normalizeInstagram(bk.instagram) === igNorm);
+      if (suyas.length) setHistoryBookings(ordenar(suyas));
+    } catch {
+      // igual: lo que ya se enseñó se queda
+    }
   };
 
   const handleOpenReschedule = (booking) => {

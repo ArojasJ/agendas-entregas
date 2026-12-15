@@ -527,3 +527,27 @@ lugar hay que preguntar si queda algo por entregar**, igual que hace
   dice **"Buscando en el catálogo…", nunca "Sin coincidencias"**, porque quien lee eso
   deja de teclear y el producto sí existía. Ver `scripts/prueba-pos-sin-agotados.mjs` y
   `scripts/e2e-pos-busca-agotados.mjs`.
+
+- **Entregas se bajaba las 3,676 de siempre para enseñar 73.** 2.87 MB, y quien más lo
+  paga es el repartidor: esa pantalla se abre en la calle, con datos. Lo que de verdad se
+  ve son las 21 de hoy en adelante y las 52 paqueterías pendientes. Ahora pide
+  `?desde=`, `?hasta=`, `?instagram=` y `?abiertas=1`; sin parámetros sigue devolviendo
+  todo, porque `/agendar` y el detalle de venta —que puede ser de hace meses— lo piden
+  así. Medido: **0.46 MB**. Cuatro cosas que se habrían roto en silencio y por las que
+  hay prueba:
+  **(1)** `?abiertas=1` trae la paquetería pendiente **por vieja que sea**, aparte de la
+  consulta por fecha: un recorte a secas se la lleva entera y esa lista es la que no se
+  puede vaciar sola.
+  **(2)** El piso son **60 días, no 14**. La gráfica necesita 14, pero la caja suma los
+  domicilios cobrados en efectivo después del último corte y eso se mide con
+  `delivered_at`, no con `date`: un corte atrasado le quitaría pesos al esperado sin que
+  nadie lo note.
+  **(3)** Los filtros de fecha y de @ **viajan a la base y vuelven a consultar**. Si solo
+  recortaran la memoria, buscar a una clienta de mayo contestaría "nada" — y un filtro que
+  no encuentra se ve idéntico a uno que encuentra bien.
+  **(4)** El historial de una clienta se le **pide a la base**, no se filtra de la
+  memoria: su primera entrega puede ser de mayo y saldría cortado a 60 días pareciendo
+  completo.
+  Y al juntar dos consultas hay que **volver a ordenar**: las paqueterías quedan pegadas
+  al final y quien recibe la lista da por hecho que viene de la más nueva a la más vieja.
+  Ver `scripts/prueba-entregas-por-periodo.mjs` y `scripts/e2e-entregas-filtros.mjs`.
