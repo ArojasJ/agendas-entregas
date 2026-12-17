@@ -111,18 +111,21 @@ try {
   await page.screenshot({ path: "scripts/venta-donde-esta.png" });
 
   // ── Y el expediente del cliente también ──
+  //
+  // El expediente dejó de ser una ventana encima de la lista y ahora tiene dirección
+  // propia, /panel/clientes/[id]. El enlace viejo con ?openId= se sigue atendiendo
+  // porque anda guardado en otras pantallas: tiene que redirigir, no dejar de servir.
   await page.goto(`${BASE}/panel/clientes?openId=${clienteId}`, { waitUntil: "domcontentloaded", timeout: 90000 });
-  await page.waitForTimeout(2500);
-  // Acotado al expediente: buscando en toda la página, los renglones de la lista que
-  // quedan atrás ya traen la caja y la revisión pasaba sin probar nada.
-  const expediente = page.locator("div.fixed.inset-0").filter({ hasText: "@prueba_donde" }).last();
-  if (await expediente.count() === 0) {
-    fail("no se abrió el expediente del cliente");
-  } else {
-    const exp = (await expediente.innerText()).replace(/\s+/g, " ");
-    if (new RegExp(`Caja ${caja}`).test(exp)) ok(`el expediente del cliente también muestra la caja ${caja}`);
-    else fail("el expediente del cliente sigue sin mostrar sus cajas");
+  try {
+    await page.waitForURL(`**/panel/clientes/${clienteId}`, { timeout: 30000 });
+    ok("el enlace viejo ?openId= lleva al expediente nuevo en vez de romperse");
+  } catch {
+    fail("?openId= ya no abre el expediente: los enlaces guardados quedarían muertos");
   }
+  await page.getByText("Historial de compras").waitFor({ state: "visible", timeout: 30000 }).catch(() => {});
+  const exp = (await page.locator("body").innerText()).replace(/\s+/g, " ");
+  if (new RegExp(`Caja ${caja}`, "i").test(exp)) ok(`el expediente del cliente también muestra la caja ${caja}`);
+  else fail("el expediente del cliente sigue sin mostrar sus cajas");
 } catch (e) {
   fail(e.message);
 } finally {

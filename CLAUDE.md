@@ -371,6 +371,16 @@ lugar hay que preguntar si queda algo por entregar**, igual que hace
   pantalla. Lo cachó `scripts/prueba-agendar-desde-el-recibo.mjs`, que le pega a la API de
   verdad. **La explicación va ARRIBA de la llamada, nunca adentro del texto.**
 
+  **Y una columna que no existe tampoco deja un hueco: se lleva la consulta entera.** El
+  expediente de la clienta pedía `time` en `bookings` —columna que nunca existió; la hora
+  no se guarda ahí— y PostgREST rechazaba la consulta completa. `data` llegaba null, el
+  `|| []` lo volvía una lista vacía, y **una clienta con entrega agendada se veía igual
+  que una sin ninguna**. Pasó inadvertido hasta que una prueba buscó la entrega que
+  acababa de crear. Dos cosas: **no te tragues el `error`** de Supabase aunque tengas un
+  valor de respaldo —un `console.error` habría contado la historia completa—, y cuando
+  una lista salga vacía sin explicación, lo primero que hay que dudar es si alguna
+  columna del `.select()` existe de verdad.
+
 - **Quien paga en línea no sabe que falta agendar.** Nadie le habló por teléfono para
   decirle cómo le va a llegar su producto: pagó, cerró y se quedó esperando un paquete que
   no va a salir, porque del otro lado no hay a dónde mandarlo. Por eso `/compra/[id]` le
@@ -580,3 +590,39 @@ lugar hay que preguntar si queda algo por entregar**, igual que hace
   Y al juntar dos consultas hay que **volver a ordenar**: las paqueterías quedan pegadas
   al final y quien recibe la lista da por hecho que viene de la más nueva a la más vieja.
   Ver `scripts/prueba-entregas-por-periodo.mjs` y `scripts/e2e-entregas-filtros.mjs`.
+
+- **Un expediente que te saca de él no es un expediente.** El de la clienta era una
+  ventana encima de la lista y enseñaba sus compras sueltas, sin una sola suma. Para
+  contestar "¿cuánto debo?" había que abrir una por una y sumar de cabeza, y cada compra
+  te mandaba a `/panel/ventas/[id]`: al regresar caías en la LISTA de clientas, no en la
+  clienta, y había que volver a buscarla. *"Tienes que volver a agregarlo"*, en palabras
+  del dueño. Ahora vive en `/panel/clientes/[id]` con dirección propia, así que
+  `router.back()` del detalle de venta regresa solo y el botón de atrás del celular
+  —que es desde donde se trabaja— por fin sirve. El enlace viejo `?openId=` redirige en
+  vez de romperse: anda guardado en otras pantallas y en el historial del navegador.
+  **El historial se ordena por lo que necesita atención, no por fecha:** primero lo que
+  debe, luego lo pagado que falta entregar, y hasta abajo lo cerrado. Con 40 compras
+  —la clienta que más tiene— ordenar por fecha deja los $100 que debe enterrados.
+
+- **La cuenta de lo que debe una clienta vive en `lib/deuda.js`.** Estaba copiada en
+  cuatro lugares y no todas iguales: Clientes no la acotaba a cero, así que una venta
+  pagada de más enseñaba una deuda **negativa** que restaba del total y hacía que el
+  número de arriba no cuadrara con la suma de abajo. Vive en su propio archivo, sin tocar
+  la base, porque lo usa una pantalla del navegador —meterlo junto a `loQueDebe()` en
+  `lib/ubicaciones.js` arrastraría la llave de servicio de Supabase al paquete que
+  descarga el cliente—. Mismo criterio que `lib/costos.js` y `lib/faltaGuardar.js`.
+  **Lo cancelado no es una compra:** contarlo hacía aparecer a una clienta comprando
+  $5,000 que nunca compró.
+
+- **Abonar a toda la deuda de un jalón, pero el reparto lo revisa el servidor.** *"Tiene
+  3 compras, en una debe 100, en otra 100 y en otra 100. Te tienes que meter a cada una
+  en específico"*: `POST /api/panel/abono-global` registra los tres abonos y liquida lo
+  que quede cubierto. Si el abono alcanza para todo se reparte solo; si no alcanza lo
+  reparte una persona, decisión del dueño. **Lo que manda el navegador NO se toma como
+  verdad:** la deuda se vuelve a leer de la base antes de aplicar nada, porque entre que
+  se pinta la pantalla y se le da Guardar la clienta pudo haber abonado por otro lado, y
+  un cobro de más no se deshace con un botón — **no existe el saldo a favor**. Dos
+  candados: ninguna compra recibe más de lo que debe, y **la misma compra no puede venir
+  dos veces** en el reparto, porque cada mitad pasaría el primer filtro por separado y
+  juntas se pasarían del total. Ver `scripts/prueba-expediente-cliente.mjs` y
+  `scripts/e2e-expediente-cliente.mjs`.

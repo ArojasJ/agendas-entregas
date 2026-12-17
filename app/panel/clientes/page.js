@@ -27,10 +27,6 @@ function ClientesContent() {
   const [moviendo, setMoviendo] = useState(null);   // lugar que se está moviendo
   
   // Expediente del cliente
-  const [showExpediente, setShowExpediente] = useState(false);
-  const [activeClient, setActiveClient] = useState(null);
-  const [clientSales, setClientSales] = useState([]);
-  const [loadingSales, setLoadingSales] = useState(false);
 
   // Alertas
   const [toast, setToast] = useState({ show: false, message: "", type: "success" });
@@ -51,12 +47,13 @@ function ClientesContent() {
     if (query) setSearch(query);
   }, [searchParams]);
 
+  // El expediente dejó de ser una ventana y pasó a tener dirección propia. Este enlace
+  // se sigue atendiendo porque anda guardado en otras pantallas y en el historial del
+  // navegador: lo manda al expediente nuevo en vez de dejar de funcionar.
   useEffect(() => {
     const openId = searchParams.get("openId");
-    if (!openId || clients.length === 0) return;
-    const client = clients.find(c => String(c.id) === String(openId));
-    if (client) openExpediente(client);
-  }, [clients, searchParams]);
+    if (openId) router.replace(`/panel/clientes/${openId}`);
+  }, [searchParams, router]);
 
   const fetchClients = async () => {
     setLoading(true);
@@ -71,24 +68,6 @@ function ClientesContent() {
       console.error(e);
     } finally {
       setLoading(false);
-    }
-  };
-
-  const openExpediente = async (client) => {
-    setActiveClient(client);
-    setShowExpediente(true);
-    setLoadingSales(true);
-    try {
-      const token = localStorage.getItem("panelToken") || "";
-      const res = await fetch(`/api/clients?id=${client.id}`, { headers: { "x-panel-token": token } });
-      if (res.ok) {
-        const data = await res.json();
-        setClientSales(data.sales || []);
-      }
-    } catch (e) {
-      console.error(e);
-    } finally {
-      setLoadingSales(false);
     }
   };
 
@@ -358,8 +337,8 @@ function ClientesContent() {
               </div>
             </div>
             
-            <button 
-              onClick={() => openExpediente(c)}
+            <button
+              onClick={() => router.push(`/panel/clientes/${c.id}`)}
               className="w-full py-2 rounded-xl bg-slate-50 border border-slate-200 text-sm font-semibold hover:bg-slate-100 transition-colors"
             >
               Ver Expediente
@@ -522,126 +501,6 @@ function ClientesContent() {
       )}
 
       {/* MODAL EXPEDIENTE PREMIUM (FULLSCREEN EN MÓVIL) */}
-      {showExpediente && activeClient && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-md flex items-center justify-center z-50 sm:p-4">
-          <div className="bg-white w-full h-full sm:h-auto sm:max-h-[90vh] sm:max-w-3xl sm:rounded-[3rem] shadow-2xl flex flex-col overflow-hidden animate-in slide-in-from-bottom sm:zoom-in duration-300">
-            {/* HEADER DEL EXPEDIENTE */}
-            <div className="p-6 border-b border-slate-100 flex justify-between items-center bg-white sticky top-0 z-10">
-              <div className="flex items-center gap-4">
-                <div className="w-12 h-12 rounded-2xl bg-emerald-500 text-slate-900 flex items-center justify-center text-xl font-black shadow-lg shadow-emerald-500/20">
-                  {activeClient.name.charAt(0)}
-                </div>
-                <div>
-                  <h2 className="text-xl font-black text-slate-900 leading-tight">{activeClient.name}</h2>
-                  <p className="text-[10px] font-black text-emerald-500 uppercase tracking-widest">{activeClient.instagram || "Sin Instagram"}</p>
-                  <div className="flex flex-wrap items-center gap-1.5 mt-1">
-                    {/* El expediente tampoco decía dónde tiene guardadas sus cosas */}
-                    {cajasDeTexto(activeClient.box_1, activeClient.box_2).map((n) => (
-                      <span key={n} className="inline-flex items-center gap-1 px-2 py-0.5 bg-amber-100 border border-amber-200 text-amber-800 text-[10px] font-black rounded-full tabular-nums">
-                        📦 Caja {n}
-                      </span>
-                    ))}
-                  </div>
-                </div>
-              </div>
-              <button onClick={() => setShowExpediente(false)} className="w-10 h-10 rounded-2xl bg-slate-50 hover:bg-slate-100 flex items-center justify-center text-slate-400 transition-colors">✕</button>
-            </div>
-            
-            <div className="flex-1 overflow-y-auto p-6 space-y-6 custom-scrollbar">
-              {loadingSales ? (
-                <div className="flex flex-col items-center justify-center py-20 gap-4">
-                  <div className="w-10 h-10 border-4 border-emerald-500 border-t-transparent rounded-full animate-spin" />
-                  <p className="text-[10px] font-black text-slate-400 uppercase tracking-[0.2em]">Cargando historial...</p>
-                </div>
-              ) : clientSales.length === 0 ? (
-                <div className="text-center py-20">
-                  <span className="text-5xl block mb-4">🛍️</span>
-                  <p className="text-sm font-bold text-slate-400 uppercase tracking-widest">Aún no tiene compras registradas</p>
-                </div>
-              ) : (
-                <div className="grid gap-4">
-                  {clientSales.map(sale => {
-                    const isCredit = sale.status === 'credit';
-                    const isCatalogPending = sale.status === 'catalog_pending' || sale.status === 'catalog_viewed';
-                    const isCancelled = sale.status === 'cancelled';
-                    const totalAbonos = (sale.payments || []).reduce((sum, p) => sum + Number(p.amount), 0);
-                    const remaining = sale.total - sale.down_payment - totalAbonos;
-                    const saleDate = new Date(sale.created_at);
-                    
-                    return (
-                      <div 
-                        key={sale.id} 
-                        onClick={() => router.push(`/panel/ventas/${sale.id}`)}
-                        className={`group rounded-[2rem] border-2 p-6 transition-all active:scale-[0.98] ${
-                          isCredit && remaining > 0 
-                            ? 'bg-amber-50/30 border-amber-100 hover:bg-amber-50' 
-                            : 'bg-slate-50/50 border-slate-100 hover:bg-white hover:border-emerald-500/20'
-                        }`}
-                      >
-                        <div className="flex justify-between items-start mb-6">
-                          <div>
-                            <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest block mb-1">
-                              {saleDate.toLocaleDateString("es-MX", { day: 'numeric', month: 'short', year: 'numeric' })}
-                            </span>
-                            <h4 className="text-2xl font-black text-slate-900">${sale.total.toFixed(2)}</h4>
-                          </div>
-                          <div className={`px-3 py-1 rounded-full text-[9px] font-black uppercase tracking-widest ${
-                            isCatalogPending ? 'bg-violet-100 text-violet-700' :
-                            isCancelled ? 'bg-red-100 text-red-700' :
-                            isCredit && remaining > 0 ? 'bg-amber-100 text-amber-700' :
-                            'bg-emerald-100 text-emerald-700'
-                          }`}>
-                            {isCatalogPending ? 'PEDIDO WEB' :
-                             isCancelled ? 'CANCELADO' :
-                             isCredit && remaining > 0 ? 'CRÉDITO PENDIENTE' :
-                             'PAGADO'}
-                          </div>
-                        </div>
-
-                        {/* LISTA DE ITEMS */}
-                        <div className="space-y-2 mb-6">
-                          {sale.sale_items?.map((item, idx) => (
-                            <div key={idx} className="flex justify-between items-center">
-                              <p className="text-xs font-bold text-slate-600">
-                                <span className="text-emerald-500 mr-2">{item.quantity}x</span>
-                                {item.products?.name}
-                              </p>
-                              <span className="text-[10px] font-mono text-slate-400">${item.unit_price}</span>
-                            </div>
-                          ))}
-                        </div>
-
-                        {isCredit && remaining > 0 && (
-                          <div className="pt-5 border-t border-amber-200/50 flex justify-between items-end">
-                            <div>
-                              <p className="text-[9px] font-black text-amber-600 uppercase tracking-widest mb-1">Deuda actual</p>
-                              <p className="text-lg font-black text-amber-900">${remaining.toFixed(2)}</p>
-                            </div>
-                            <div className="text-right">
-                              <p className="text-[9px] font-bold text-slate-400">Enganche: ${sale.down_payment}</p>
-                              {totalAbonos > 0 && <p className="text-[9px] font-bold text-emerald-500">Abonos: +${totalAbonos}</p>}
-                            </div>
-                          </div>
-                        )}
-                      </div>
-                    )
-                  })}
-                </div>
-              )}
-            </div>
-            
-            {/* FOOTER DEL MODAL */}
-            <div className="p-6 bg-slate-50 border-t border-slate-100 sm:rounded-b-[3rem]">
-              <button 
-                onClick={() => setShowExpediente(false)}
-                className="w-full bg-slate-900 text-white font-black py-4 rounded-2xl shadow-xl active:scale-[0.97] transition-all"
-              >
-                CERRAR EXPEDIENTE
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </main>
   );
 }
